@@ -150,6 +150,270 @@ export interface DashboardProps {
   initialBillingCycle?: "monthly" | "yearly";
 }
 
+export type LogItem = {
+  id?: string | number;
+  time?: string;
+  source?: string;
+  action?: string;
+  details?: string;
+  status?: string;
+};
+
+export interface SubscriptionOverview {
+  organization_id: number;
+  subscription_id: number;
+  status: string;
+  plan_code: string;
+  plan_name: string;
+  billing_cycle: string;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  days_remaining: number;
+  seconds_remaining: number;
+  is_commercial_access_active: boolean;
+  mega_discount_used: boolean;
+  mega_discount_eligible: boolean;
+  cancel_at_period_end?: boolean;
+  notification: string | null;
+  plan_prices: {
+    monthly_uzs: number;
+    yearly_uzs: number;
+    monthly_usd: number;
+    yearly_usd: number;
+  };
+  plan?: {
+    code?: string;
+    name?: string;
+  } | null;
+}
+
+export interface UsageMetricItem {
+  metric: string;
+  name: string;
+  description: string;
+  unit: string;
+  is_monthly: boolean;
+  used: number;
+  limit: number;
+  percentage: number;
+  raw_percentage: number;
+  status: "normal" | "warning" | "critical" | "exceeded";
+}
+
+export interface UsageDashboardData {
+  organization_id: number;
+  period: string;
+  plan_code: string;
+  items: UsageMetricItem[];
+  tokens?: {
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    estimated_cost_usd: number;
+  };
+}
+
+export interface PlanCatalogItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  display_order?: number;
+  price_monthly: number;
+  price_yearly: number;
+  price_monthly_uzs: number;
+  price_yearly_uzs: number;
+  price_promo_uzs?: number;
+  currency: string;
+  is_featured: boolean;
+  is_public?: boolean;
+  features: Record<string, boolean | number | string | null | undefined>;
+  limits: Record<string, number | string | boolean | null | undefined>;
+}
+
+export interface UserOrganization {
+  id: number;
+  name: string;
+  slug: string;
+  category?: string;
+  role?: string;
+  plan?: string;
+  is_owner?: boolean;
+  subscription_status?: string;
+}
+
+export interface CurrentOrgDetails {
+  id?: number;
+  name?: string;
+  slug?: string;
+  custom_system_prompt?: string | null;
+  telegram_api_id?: number | string | null;
+  telegram_phone?: string | null;
+  admin_chat_id?: string | null;
+  telegram_bot_token_set?: boolean;
+  ai_language?: string;
+  gemini_configured?: boolean;
+}
+
+export interface OrganizationCreatePayload {
+  name: string;
+  slug: string;
+  category: string;
+  plan_code: string;
+  telegram_bot_token?: string;
+  telegram_channel?: string;
+  channel?: string;
+  telegram_api_id?: number;
+  telegram_api_hash?: string;
+  telegram_phone?: string;
+  admin_chat_id?: string;
+  ai_language?: string;
+  ai_personality?: string;
+}
+
+export interface PlatformFinancialMetrics {
+  mrr_usd: number;
+  arr_usd: number;
+  arpu_usd: number;
+  total_organizations: number;
+  active_subscriptions: number;
+  trial_organizations: number;
+  churn_rate_percent: number;
+  total_ai_messages_this_month: number;
+  total_ai_cost_usd: number;
+  gross_margin_percent: number;
+  plan_distribution: Record<string, number>;
+}
+
+export interface OrganizationProfitability {
+  id: number;
+  name: string;
+  slug: string;
+  category: string;
+  status?: string;
+  plan: string;
+  subscription_status: string;
+  monthly_revenue_usd: number;
+  monthly_ai_cost_usd: number;
+  gross_margin_percent: number;
+  is_profitable: boolean;
+  conversations_count?: number;
+  bot_configured?: boolean;
+  created_at?: string;
+}
+
+export interface PlatformUser {
+  id: number;
+  email: string;
+  full_name?: string;
+  telegram_user_id?: number;
+  email_verified?: boolean;
+  has_real_email?: boolean;
+  fully_verified?: boolean;
+  verification_status?: "verified" | "pending_telegram" | "pending_email" | "unverified";
+  is_platform_owner: boolean;
+  is_platform_admin?: boolean;
+  is_active: boolean;
+  organizations_count?: number;
+  organization_names?: string[];
+  created_at?: string;
+}
+
+export interface PlatformAuditLog {
+  id: number;
+  organization_id?: number | null;
+  action: string;
+  resource: string;
+  resource_id?: string | null;
+  metadata?: Record<string, unknown> | null;
+  created_at?: string;
+}
+
+export interface PlatformSystemHealth {
+  status: string;
+  database: string;
+  redis?: string;
+  app_env: string;
+  version: string;
+  gemini_configured: boolean;
+  openai_configured: boolean;
+  telegram_configured: boolean;
+  tezcheck_configured?: boolean;
+}
+
+export interface CreateStorePayload {
+  name: string;
+  slug: string;
+  category: string;
+  owner_email: string;
+  owner_password?: string;
+  telegram_bot_token?: string;
+  currency: "UZS" | "USD";
+  plan_code: string;
+}
+
+export interface CreateStoreResponse {
+  organization?: OrganizationProfitability & {
+    owner_email?: string;
+    temporary_password?: string;
+    currency?: string;
+  };
+}
+
+export interface StoreMemberSummary {
+  user_id: number;
+  email: string;
+  full_name?: string;
+  role: string;
+  telegram_user_id?: number | null;
+}
+
+export interface StoreInspectorDetails {
+  organization?: {
+    id: number;
+    name: string;
+    slug: string;
+    bot_configured?: boolean;
+    gemini_configured?: boolean;
+    ai_language?: string;
+  };
+  subscription?: {
+    plan_code?: string;
+    status?: string;
+    billing_cycle?: string;
+    current_period_end?: string | null;
+  } | null;
+  stats?: {
+    conversations_count?: number;
+    messages_count?: number;
+    orders_count?: number;
+    confirmed_orders_count?: number;
+    products_count?: number;
+  };
+  members?: StoreMemberSummary[];
+}
+
+export interface PlatformDailyReportResult {
+  sent_count: number;
+  recipient_count: number;
+  report_text: string;
+}
+
+export interface PlatformBroadcastResult {
+  recipient_count: number;
+  sent_count?: number;
+  failed_count?: number;
+}
+
+export function getErrorMessage(err: unknown, fallback = "Xatolik yuz berdi"): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string" && msg) return msg;
+  }
+  return fallback;
+}
+
 export interface PendingConfirmState {
   title: string;
   message: string;

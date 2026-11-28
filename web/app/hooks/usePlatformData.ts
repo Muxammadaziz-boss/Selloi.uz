@@ -3,9 +3,20 @@
 import { useCallback, useState } from "react";
 import {
   api,
+  getErrorMessage,
+  type CreateStorePayload,
+  type CreateStoreResponse,
   type DashboardTabId,
+  type OrganizationProfitability,
   type PendingConfirmState,
+  type PlatformAuditLog,
+  type PlatformBroadcastResult,
+  type PlatformDailyReportResult,
+  type PlatformFinancialMetrics,
   type PlatformSubTabId,
+  type PlatformSystemHealth,
+  type PlatformUser,
+  type StoreInspectorDetails,
 } from "../lib/dashboardApi";
 
 interface UsePlatformDataParams {
@@ -21,7 +32,6 @@ interface UsePlatformDataParams {
   setActiveStoreMeta: (meta: { id: number; name: string; slug: string } | null) => void;
   setIsOwnerImpersonating: (v: boolean) => void;
   setPendingConfirm: (state: PendingConfirmState | null) => void;
-  loadStoreData: () => Promise<void>;
   loadSaaSData: (orgId?: number) => Promise<void>;
 }
 
@@ -42,25 +52,26 @@ export function usePlatformData({
   setActiveStoreMeta,
   setIsOwnerImpersonating,
   setPendingConfirm,
-  loadStoreData,
   loadSaaSData,
 }: UsePlatformDataParams) {
-  const [platformMetrics, setPlatformMetrics] = useState<any>(null);
-  const [platformOrgs, setPlatformOrgs] = useState<any[]>([]);
-  const [platformUsers, setPlatformUsers] = useState<any[]>([]);
-  const [systemHealth, setSystemHealth] = useState<any>(null);
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [platformMetrics, setPlatformMetrics] = useState<PlatformFinancialMetrics | null>(null);
+  const [platformOrgs, setPlatformOrgs] = useState<OrganizationProfitability[]>([]);
+  const [platformUsers, setPlatformUsers] = useState<PlatformUser[]>([]);
+  const [systemHealth, setSystemHealth] = useState<PlatformSystemHealth | null>(null);
+  const [auditLogs, setAuditLogs] = useState<PlatformAuditLog[]>([]);
   const [platformSubTab, setPlatformSubTab] = useState<PlatformSubTabId>("overview");
 
   const loadPlatformData = useCallback(async () => {
     setLoading(true);
     try {
       const [m, o, u, h, a] = await Promise.all([
-        api<any>("/api/platform/metrics").catch(() => null),
-        api<any>("/api/platform/organizations").catch(() => ({ organizations: [] })),
-        api<any>("/api/platform/users").catch(() => ({ users: [] })),
-        api<any>("/api/platform/system-health").catch(() => null),
-        api<any>("/api/platform/audit-logs").catch(() => ({ logs: [] })),
+        api<PlatformFinancialMetrics>("/api/platform/metrics").catch(() => null),
+        api<{ organizations?: OrganizationProfitability[] }>("/api/platform/organizations").catch(() => ({
+          organizations: [],
+        })),
+        api<{ users?: PlatformUser[] }>("/api/platform/users").catch(() => ({ users: [] })),
+        api<PlatformSystemHealth>("/api/platform/system-health").catch(() => null),
+        api<{ logs?: PlatformAuditLog[] }>("/api/platform/audit-logs").catch(() => ({ logs: [] })),
       ]);
       if (m) setPlatformMetrics(m);
       if (o?.organizations) setPlatformOrgs(o.organizations);
@@ -74,7 +85,7 @@ export function usePlatformData({
     }
   }, [setLoading]);
 
-  const handleUpdatePlanConfig = async (planCode: string, payload: any) => {
+  const handleUpdatePlanConfig = async (planCode: string, payload: Record<string, unknown>) => {
     setBusy(true);
     try {
       await api(`/api/platform/plans/${planCode}`, {
@@ -87,14 +98,14 @@ export function usePlatformData({
       } else {
         await loadSaaSData(activeOrgId);
       }
-    } catch (err: any) {
-      setError(err.message || "Tarifni tahrirlashda xatolik");
+    } catch (err) {
+      setError(getErrorMessage(err, "Tarifni tahrirlashda xatolik"));
     } finally {
       setBusy(false);
     }
   };
 
-  const handleEnterStore = async (store: any) => {
+  const handleEnterStore = async (store: OrganizationProfitability) => {
     setBusy(true);
     try {
       await api(`/api/platform/organizations/${store.slug}/impersonate`, { method: "POST" });
@@ -111,8 +122,8 @@ export function usePlatformData({
       setZone("tenant");
       setTab("overview");
       setSuccess(`"${store.name}" do'koniga muvaffaqiyatli kirildi!`);
-    } catch (err: any) {
-      setError(err.message || "Do'konga kirishda xatolik yuz berdi");
+    } catch (err) {
+      setError(getErrorMessage(err, "Do'konga kirishda xatolik yuz berdi"));
     } finally {
       setBusy(false);
     }
@@ -141,8 +152,8 @@ export function usePlatformData({
       });
       setSuccess(`${email} Sayt Admini sifatida tayinlandi!`);
       await loadPlatformData();
-    } catch (err: any) {
-      setError(err.message || "Sayt adminini tayinlashda xatolik");
+    } catch (err) {
+      setError(getErrorMessage(err, "Sayt adminini tayinlashda xatolik"));
       throw err;
     } finally {
       setBusy(false);
@@ -158,8 +169,8 @@ export function usePlatformData({
       });
       setSuccess(makeAdmin ? "Sayt Admini huquqi berildi!" : "Sayt Admini huquqi olib tashlandi.");
       await loadPlatformData();
-    } catch (err: any) {
-      setError(err.message || "Foydalanuvchi rolini yangilashda xatolik");
+    } catch (err) {
+      setError(getErrorMessage(err, "Foydalanuvchi rolini yangilashda xatolik"));
       throw err;
     } finally {
       setBusy(false);
@@ -175,8 +186,8 @@ export function usePlatformData({
       });
       setSuccess(isActive ? "Foydalanuvchi faollashtirildi!" : "Foydalanuvchi bloklandi.");
       await loadPlatformData();
-    } catch (err: any) {
-      setError(err.message || "Foydalanuvchi holatini yangilashda xatolik");
+    } catch (err) {
+      setError(getErrorMessage(err, "Foydalanuvchi holatini yangilashda xatolik"));
       throw err;
     } finally {
       setBusy(false);
@@ -191,26 +202,26 @@ export function usePlatformData({
       });
       setSuccess("Foydalanuvchi tizimdan o'chirildi.");
       await loadPlatformData();
-    } catch (err: any) {
-      setError(err.message || "Foydalanuvchini o'chirishda xatolik");
+    } catch (err) {
+      setError(getErrorMessage(err, "Foydalanuvchini o'chirishda xatolik"));
       throw err;
     } finally {
       setBusy(false);
     }
   };
 
-  const handleCreateStore = async (payload: any) => {
+  const handleCreateStore = async (payload: CreateStorePayload): Promise<CreateStoreResponse> => {
     setBusy(true);
     try {
-      const res = await api<any>("/api/platform/organizations", {
+      const res = await api<CreateStoreResponse>("/api/platform/organizations", {
         method: "POST",
         body: JSON.stringify(payload),
       });
       setSuccess(`"${payload.name}" do'koni muvaffaqiyatli ochildi!`);
       await loadPlatformData();
       return res;
-    } catch (err: any) {
-      setError(err.message || "Do'kon ochishda xatolik yuz berdi");
+    } catch (err) {
+      setError(getErrorMessage(err, "Do'kon ochishda xatolik yuz berdi"));
       throw err;
     } finally {
       setBusy(false);
@@ -220,14 +231,14 @@ export function usePlatformData({
   const handleUpdateStoreStatus = async (storeId: number, newStatus: string) => {
     setBusy(true);
     try {
-      await api<any>(`/api/platform/organizations/${storeId}/status`, {
+      await api<{ ok?: boolean }>(`/api/platform/organizations/${storeId}/status`, {
         method: "PATCH",
         body: JSON.stringify({ status: newStatus }),
       });
       setSuccess(`Do'kon holati "${newStatus}" ga o'zgartirildi`);
       await loadPlatformData();
-    } catch (err: any) {
-      setError(err.message || "Holatni o'zgartirishda xatolik");
+    } catch (err) {
+      setError(getErrorMessage(err, "Holatni o'zgartirishda xatolik"));
     } finally {
       setBusy(false);
     }
@@ -239,7 +250,7 @@ export function usePlatformData({
       message: "Haqiqatan ham ushbu do'konni o'chirmoqchimisiz? Barcha bog'liq sozlamalar nofaol holatga o'tadi.",
       confirmText: "Ha, o'chirish",
       onConfirm: async () => {
-        await api<any>(`/api/platform/organizations/${storeId}`, {
+        await api<{ ok?: boolean }>(`/api/platform/organizations/${storeId}`, {
           method: "DELETE",
         });
         setSuccess("Do'kon muvaffaqiyatli o'chirildi");
@@ -248,8 +259,8 @@ export function usePlatformData({
     });
   };
 
-  const handleInspectStore = async (storeId: number) => {
-    return api<any>(`/api/platform/organizations/${storeId}/details`);
+  const handleInspectStore = async (storeId: number): Promise<StoreInspectorDetails> => {
+    return api<StoreInspectorDetails>(`/api/platform/organizations/${storeId}/details`);
   };
 
   const handleUpdateStoreSubscription = async (
@@ -258,25 +269,25 @@ export function usePlatformData({
   ) => {
     setBusy(true);
     try {
-      const res = await api<any>(`/api/platform/organizations/${storeId}/subscription`, {
+      const res = await api<{ message?: string }>(`/api/platform/organizations/${storeId}/subscription`, {
         method: "PATCH",
         body: JSON.stringify(payload),
       });
       setSuccess(res.message || "Do'kon obunasi yangilandi");
       await loadPlatformData();
       return res;
-    } catch (err: any) {
-      setError(err.message || "Do'kon obunasini yangilashda xatolik");
+    } catch (err) {
+      setError(getErrorMessage(err, "Do'kon obunasini yangilashda xatolik"));
       throw err;
     } finally {
       setBusy(false);
     }
   };
 
-  const handleSendPlatformDailyReport = async () => {
+  const handleSendPlatformDailyReport = async (): Promise<PlatformDailyReportResult> => {
     setBusy(true);
     try {
-      const res = await api<any>("/api/platform/daily-report", {
+      const res = await api<PlatformDailyReportResult>("/api/platform/daily-report", {
         method: "POST",
       });
       setSuccess(
@@ -286,8 +297,8 @@ export function usePlatformData({
       );
       await loadPlatformData();
       return res;
-    } catch (err: any) {
-      setError(err.message || "Hisobot yuborishda xatolik");
+    } catch (err) {
+      setError(getErrorMessage(err, "Hisobot yuborishda xatolik"));
       throw err;
     } finally {
       setBusy(false);
@@ -298,21 +309,21 @@ export function usePlatformData({
     audience: string;
     message: string;
     dry_run?: boolean;
-  }) => {
+  }): Promise<PlatformBroadcastResult> => {
     if (!payload.dry_run) setBusy(true);
     try {
-      const res = await api<any>("/api/platform/broadcast", {
+      const res = await api<PlatformBroadcastResult>("/api/platform/broadcast", {
         method: "POST",
         body: JSON.stringify(payload),
       });
       if (!payload.dry_run) {
-        setSuccess(`Xabarnoma ${res.sent_count} ta foydalanuvchiga yuborildi!`);
+        setSuccess(`Xabarnoma ${res.sent_count ?? 0} ta foydalanuvchiga yuborildi!`);
         await loadPlatformData();
       }
       return res;
-    } catch (err: any) {
+    } catch (err) {
       if (!payload.dry_run) {
-        setError(err.message || "E'lon yuborishda xatolik");
+        setError(getErrorMessage(err, "E'lon yuborishda xatolik"));
       }
       throw err;
     } finally {
