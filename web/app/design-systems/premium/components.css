@@ -221,3 +221,10 @@ html[data-design="premium"] .chat-bubble-peer {
   border-radius: var(--premium-radius-sm) !important;
   color: var(--premium-text) !important;
 }
+
+html[data-design="premium"][data-theme="light"] .chat-bubble-peer,
+html[data-design="premium"][data-bs-theme="light"] .chat-bubble-peer {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}

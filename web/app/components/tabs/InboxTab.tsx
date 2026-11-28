@@ -369,16 +369,11 @@ export function InboxTab({
                         className={`d-flex ${isOutgoing ? "justify-content-end" : "justify-content-start"}`}
                       >
                         <div
-                          className="p-2.5 rounded-3 position-relative"
+                          className={`p-2.5 rounded-3 position-relative ${
+                            isOutgoing && !isAdmin ? "chat-bubble-user" : "chat-bubble-peer"
+                          }`}
                           style={{
                             maxWidth: "78%",
-                            backgroundColor: isOutgoing
-                              ? isAdmin
-                                ? "var(--bg-surface-elevated)"
-                                : "var(--accent)"
-                              : "var(--bg-surface-elevated)",
-                            border: `1px solid ${isOutgoing && !isAdmin ? "var(--accent-border)" : "var(--border-default)"}`,
-                            color: isOutgoing && !isAdmin ? "#090909" : "var(--text-primary)",
                           }}
                         >
                           {/* Sender Label */}
@@ -388,7 +383,7 @@ export function InboxTab({
                               style={{
                                 fontSize: "0.7rem",
                                 fontWeight: 700,
-                                color: isAdmin ? "var(--warning-text)" : "#090909",
+                                color: isAdmin ? "var(--warning-text)" : "inherit",
                               }}
                             >
                               {isAdmin ? <IconHeadset size={11} /> : <IconRobot size={11} />}
@@ -407,7 +402,8 @@ export function InboxTab({
                             style={{
                               fontSize: "0.68rem",
                               fontWeight: 500,
-                              color: isOutgoing && !isAdmin ? "rgba(9, 9, 9, 0.7)" : "var(--text-secondary)",
+                              color: isOutgoing && !isAdmin ? "inherit" : "var(--text-secondary)",
+                              opacity: isOutgoing && !isAdmin ? 0.92 : 1,
                             }}
                           >
                             {formatChatTime(m.created_at)}

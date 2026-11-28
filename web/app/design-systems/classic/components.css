@@ -45,3 +45,17 @@ html[data-design="classic"] .chat-bubble-peer {
   color: var(--text-primary) !important;
   border-radius: 10px !important;
 }
+
+html[data-design="classic"][data-theme="light"] .chat-bubble-user,
+html[data-design="classic"][data-bs-theme="light"] .chat-bubble-user {
+  background: #fff1f3 !important;
+  border: 1px solid rgba(224, 46, 72, 0.32) !important;
+  color: #121316 !important;
+}
+
+html[data-design="classic"][data-theme="light"] .chat-bubble-peer,
+html[data-design="classic"][data-bs-theme="light"] .chat-bubble-peer {
+  background: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.14) !important;
+  color: #121316 !important;
+}

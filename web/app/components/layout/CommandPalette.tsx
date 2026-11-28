@@ -438,6 +438,7 @@ export function CommandPalette({
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
+            aria-label={language === "uz" ? "Buyruq qidiring" : "Search commands"}
             placeholder={language === "uz" ? "Buyruq qidiring yoki bo'limga o'ting... (Esc - yopish)" : "Type a command or search... (Esc to close)"}
             className="border-0 bg-transparent flex-grow-1 text-primary"
             style={{
@@ -449,6 +450,7 @@ export function CommandPalette({
           {query ? (
             <button
               type="button"
+              aria-label={language === "uz" ? "Qidiruvni tozalash" : "Clear search"}
               onClick={() => {
                 setQuery("");
                 inputRef.current?.focus();
@@ -475,8 +477,11 @@ export function CommandPalette({
         {/* Results List */}
         <div
           ref={listRef}
+          tabIndex={0}
+          role="listbox"
+          aria-label={language === "uz" ? "Buyruqlar ro'yxati" : "Commands list"}
           className="custom-scrollbar overflow-y-auto p-1.5"
-          style={{ maxHeight: "360px" }}
+          style={{ maxHeight: "360px", outline: "none" }}
         >
           {filteredItems.length === 0 ? (
             <div className="py-4 text-center text-secondary small">
@@ -486,14 +491,17 @@ export function CommandPalette({
             filteredItems.map((item, idx) => {
               const isSelected = idx === selectedIndex;
               return (
-                <div
+                <button
                   key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
                   onClick={() => {
                     item.perform();
                     onClose();
                   }}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  className="d-flex align-items-center justify-content-between px-3 py-2 rounded-2 cursor-pointer transition-fast"
+                  className="d-flex align-items-center justify-content-between w-100 px-3 py-2 rounded-2 cursor-pointer transition-fast border-0 text-start"
                   style={{
                     backgroundColor: isSelected ? "var(--bg-surface-hover)" : "transparent",
                     color: "var(--text-primary)",
@@ -531,7 +539,7 @@ export function CommandPalette({
                       <IconCornerDownLeft size={14} style={{ color: "var(--accent)" }} />
                     )}
                   </div>
-                </div>
+                </button>
               );
             })
           )}

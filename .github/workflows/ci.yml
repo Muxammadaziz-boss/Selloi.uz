@@ -320,7 +320,9 @@ jobs:
           PY
 
       - name: Run Selloi Regression E2E, Responsive & Axe-Core WCAG Suite
-        run: TEST_BASE_URL=http://127.0.0.1:3000 node web/tests/selloi_regression_e2e.mjs
+        run: |
+          TEST_BASE_URL=http://127.0.0.1:3000 node web/tests/selloi_regression_e2e.mjs
+          node web/tests/dashboard_e2e_full_audit.mjs
 
       - name: Upload Test Results & Screenshots
         uses: actions/upload-artifact@v4

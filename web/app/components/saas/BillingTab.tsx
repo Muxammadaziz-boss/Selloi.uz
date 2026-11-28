@@ -451,14 +451,14 @@ export function BillingTab({
       {/* 4. First-Time Mega Discount Offer Card (If Eligible) */}
       {subscription?.mega_discount_eligible && (
         <div className="card shadow-sm border border-warning border-opacity-35 bg-body-tertiary">
-          <div className="card-header py-3 px-4 d-flex align-items-center justify-content-between bg-warning-lt">
-            <div className="d-flex align-items-center gap-2">
-              <IconFlame size={22} className="text-warning" />
+          <div className="card-header py-3 px-4 d-flex flex-wrap align-items-center justify-content-between gap-2 bg-warning-lt">
+            <div className="d-flex align-items-center gap-2 min-w-0">
+              <IconFlame size={22} className="text-warning flex-shrink-0" />
               <h3 className="card-title fw-bold mb-0 text-warning">
                 Bir Martalik Maxsus Mega Chegirma (7 Kunlik To'liq Imkoniyat)
               </h3>
             </div>
-            <span className="badge bg-warning text-dark fw-bold">Yangi mijozlar uchun</span>
+            <span className="badge bg-warning text-dark fw-bold flex-shrink-0">Yangi mijozlar uchun</span>
           </div>
           <div className="card-body p-4">
             <p className="text-secondary mb-4">

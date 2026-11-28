@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useLanguage } from "../../lib/i18n";
 import {
   IconSearch,
@@ -82,9 +82,14 @@ export function Topbar({
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const avatarImgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setAvatarFailed(false);
+    const img = avatarImgRef.current;
+    if (img && img.complete && img.naturalWidth === 0) {
+      setAvatarFailed(true);
+    }
   }, [adminAvatarUrl]);
 
   const currentOrg = organizations.find((o) => o.id === activeOrgId) || {
@@ -268,42 +273,36 @@ export function Topbar({
       </div>
 
       {/* Middle: Quick Search & Command Palette Trigger */}
-      <div
-        className="d-none d-lg-flex align-items-center position-relative cursor-pointer"
-        style={{ width: "240px" }}
+      <button
+        type="button"
+        className="d-none d-lg-flex align-items-center justify-content-between px-2.5 py-1 rounded-2 border cursor-pointer"
+        style={{
+          width: "240px",
+          backgroundColor: "var(--bg-canvas)",
+          borderColor: "var(--border-subtle)",
+          color: "var(--text-secondary)",
+          fontSize: "0.78rem",
+          outline: "none",
+        }}
         onClick={onOpenCommandPalette}
       >
-        <IconSearch
-          size={14}
-          className="position-absolute start-0 ms-2.5"
-          style={{ color: "var(--text-tertiary)" }}
-        />
-        <input
-          type="text"
-          readOnly
-          placeholder={t("topbar.search_placeholder")}
-          onClick={onOpenCommandPalette}
-          className="w-100 ps-5 pe-5 py-1 rounded-2 border cursor-pointer"
-          style={{
-            backgroundColor: "var(--bg-canvas)",
-            borderColor: "var(--border-subtle)",
-            color: "var(--text-secondary)",
-            fontSize: "0.78rem",
-            outline: "none",
-          }}
-        />
+        <span className="d-flex align-items-center gap-2 text-truncate">
+          <IconSearch size={14} aria-hidden="true" style={{ color: "var(--text-tertiary)", flexShrink: 0 }} />
+          <span className="text-truncate">{t("topbar.search_placeholder")}</span>
+        </span>
         <span
-          className="position-absolute end-0 me-2 badge rounded-1 font-monospace border"
+          aria-hidden="true"
+          className="badge rounded-1 font-monospace border flex-shrink-0"
           style={{
             fontSize: "0.65rem",
             backgroundColor: "var(--bg-surface-elevated)",
             borderColor: "var(--border-subtle)",
-            color: "var(--text-tertiary)",
+            color: "var(--text-secondary)",
           }}
         >
           ⌘K
         </span>
-      </div>
+      </button>
 
       {/* Right Controls: AI status (store mode), Refresh, Theme Toggle, Language Switcher, Profile */}
       <div className="d-flex align-items-center gap-2">
@@ -426,6 +425,7 @@ export function Topbar({
             }}
           >
             <div
+              aria-hidden="true"
               className="rounded-circle overflow-hidden d-flex align-items-center justify-content-center flex-shrink-0"
               style={{
                 width: "24px",
@@ -440,13 +440,18 @@ export function Topbar({
             >
               {adminAvatarUrl && !avatarFailed ? (
                 <img
+                  ref={avatarImgRef}
                   src={adminAvatarUrl}
-                  alt={adminName}
+                  alt=""
                   style={{ width: "100%", height: "100%", objectFit: "cover" }}
                   onError={() => setAvatarFailed(true)}
                 />
               ) : (
-                (adminName || "U").trim().charAt(0).toUpperCase()
+                <span
+                  aria-hidden="true"
+                  className="topbar-avatar-initial"
+                  data-initial={(adminName || "U").trim().charAt(0).toUpperCase()}
+                />
               )}
             </div>
             <span

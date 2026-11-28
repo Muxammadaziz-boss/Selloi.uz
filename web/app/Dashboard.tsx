@@ -1173,31 +1173,40 @@ function DashboardContent({
     } catch {}
   };
 
-  const toggleTheme = () => {
-    const next = theme === "dark" ? "light" : "dark";
+  const applyTheme = useCallback((next: "light" | "dark") => {
     setTheme(next);
-    document.documentElement.setAttribute("data-theme", next);
-    document.documentElement.setAttribute("data-bs-theme", next);
-    if (next === "light") {
-      document.documentElement.classList.remove("theme-dark");
-      document.documentElement.classList.add("theme-light");
-    } else {
-      document.documentElement.classList.remove("theme-light");
-      document.documentElement.classList.add("theme-dark");
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", next);
+      document.documentElement.setAttribute("data-bs-theme", next);
+      if (next === "light") {
+        document.documentElement.classList.remove("theme-dark");
+        document.documentElement.classList.add("theme-light");
+      } else {
+        document.documentElement.classList.remove("theme-light");
+        document.documentElement.classList.add("theme-dark");
+      }
     }
     try {
       localStorage.setItem("ai_sales_theme", next);
     } catch {}
+  }, []);
+
+  const toggleTheme = () => {
+    applyTheme(theme === "dark" ? "light" : "dark");
   };
 
   useEffect(() => {
     try {
+      const savedTheme = localStorage.getItem("ai_sales_theme");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        applyTheme(savedTheme);
+      }
       const saved = localStorage.getItem("ai_sales_sidebar_collapsed");
       if (saved !== null) {
         setSidebarCollapsed(saved === "true");
       }
     } catch {}
-  }, []);
+  }, [applyTheme]);
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
@@ -2251,7 +2260,7 @@ function DashboardContent({
                 profileAvatarError={profileAvatarError}
                 setProfileAvatarError={setProfileAvatarError}
                 theme={theme}
-                setTheme={setTheme}
+                setTheme={applyTheme}
                 appFont={appFont}
                 onSelectFont={handleSelectFont}
                 onLogout={logout}

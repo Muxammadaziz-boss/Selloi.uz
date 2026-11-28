@@ -82,17 +82,19 @@ export function AppShell({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Global Command Palette Shortcut: ⌘K or Ctrl+K
+  // Global Command Palette Shortcut (⌘K / Ctrl+K) & Escape to close mobile drawer
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
+      } else if (e.key === "Escape" && mobileNavOpen) {
+        setMobileNavOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [mobileNavOpen]);
 
   return (
     <div className="d-flex w-100" style={{ minHeight: "100vh", backgroundColor: "var(--bg-canvas)" }}>

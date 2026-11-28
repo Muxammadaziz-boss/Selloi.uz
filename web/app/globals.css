@@ -68,7 +68,7 @@ pre,
 
 [data-bs-theme="dark"],
 html[data-theme="dark"],
-.theme-dark {
+html.theme-dark {
   --tblr-primary: #FF4C63 !important;
   --tblr-primary-rgb: 255, 76, 99 !important;
   --tblr-body-color: #F6F6F7 !important;
@@ -80,7 +80,7 @@ html[data-theme="dark"],
 
 [data-bs-theme="light"],
 html[data-theme="light"],
-.theme-light {
+html.theme-light {
   --tblr-primary: #E02E48 !important;
   --tblr-primary-rgb: 224, 46, 72 !important;
   --tblr-body-color: #121316 !important;
@@ -88,6 +88,35 @@ html[data-theme="light"],
   --tblr-warning: #92400e !important;
   --tblr-danger: #991b1b !important;
   --tblr-info: #1e40af !important;
+}
+
+/* Accessible High-Contrast Badges for WCAG 2.1 AA across all themes & designs */
+.badge.bg-success:not(.immersive-root *),
+html[data-theme="light"] .badge.bg-success:not(.immersive-root *) {
+  background-color: #065f46 !important;
+  color: #ffffff !important;
+}
+.badge.bg-primary:not(.immersive-root *),
+html[data-theme="light"] .badge.bg-primary:not(.immersive-root *),
+[data-bs-theme="light"] .badge.bg-primary:not(.immersive-root *) {
+  background-color: #B91C36 !important;
+  color: #ffffff !important;
+}
+html[data-design="ios"] .badge.bg-primary:not(.immersive-root *),
+html[data-design="ios"][data-theme="light"] .badge.bg-primary:not(.immersive-root *),
+html[data-design="ios"][data-bs-theme="light"] .badge.bg-primary:not(.immersive-root *) {
+  background-color: #0055b3 !important;
+  color: #ffffff !important;
+}
+.badge.bg-warning:not(.immersive-root *),
+html[data-theme="light"] .badge.bg-warning:not(.immersive-root *),
+[data-bs-theme="light"] .badge.bg-warning:not(.immersive-root *) {
+  background-color: #fef3c7 !important;
+  color: #78350f !important;
+  border: 1px solid #d97706 !important;
+}
+.topbar-avatar-initial::before {
+  content: attr(data-initial);
 }
 
 /* Accessible High-Contrast Badges for WCAG 2.1 AA */

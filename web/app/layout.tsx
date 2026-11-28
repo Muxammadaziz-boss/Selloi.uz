@@ -256,7 +256,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           }}
         />
       </head>
-      <body className={`theme-dark ${quicksand.variable} ${quicksand.className}`} style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)", fontFamily: "var(--font-sans)" }} suppressHydrationWarning>{children}</body>
+      <body className={`${quicksand.variable} ${quicksand.className}`} style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)", fontFamily: "var(--font-sans)" }} suppressHydrationWarning>{children}</body>
     </html>
   );
 }
