@@ -22,6 +22,7 @@ cloudflared.exe
 financial_trace_results.json
 docs/audit_screenshots/
 web/tests/screenshots/
+web/tests/entitlement_integration_results.json
 scratch/
 tests/*.xml
 tests/*.json

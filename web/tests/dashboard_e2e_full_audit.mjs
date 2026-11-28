@@ -305,10 +305,32 @@ function buildMockPayload(apiPath, method = "GET", reqUserId = 101) {
     return { schedules: [] };
   }
   if (apiPath.startsWith("/api/platform/payment-testing/stats")) {
-    return { total: 4, paid: 3, pending: 1, failed: 0, total_amount_uzs: 45000 };
+    return {
+      total_tests: 4,
+      pending_tests: 1,
+      sandbox: { total_count: 4, simulated_paid_uzs: 45000, simulated_paid_tiyin: 4500000, is_revenue: false },
+      live: { total_count: 0, collected_paid_uzs: 0, collected_paid_tiyin: 0, is_revenue: true, settlement_note: "" },
+    };
   }
   if (apiPath.startsWith("/api/platform/payment-testing")) {
-    return { tests: [], items: [] };
+    return {
+      tests: [],
+      items: [
+        {
+          test_id: "pt_mock_1",
+          admin_email: "owner@selloi.uz",
+          amount_uzs: 1000,
+          amount_tiyin: 100000,
+          currency: "UZS",
+          environment: "test",
+          provider: "tezcheck",
+          status: "pending",
+          external_reference: "ref_mock_1",
+          payment_purpose: "diagnostic",
+          created_at: "2026-11-28T12:00:00Z",
+        },
+      ],
+    };
   }
   if (apiPath.startsWith("/api/platform/system-health")) {
     return { database: "healthy", latency_ms: 4, status: "ok", version: "2.0.0" };
@@ -357,6 +379,14 @@ async function attachBrowserMocks(page, userPayload) {
     }
     if (targetPath.startsWith("/admin/products/reindex")) {
       productsReindexed = true;
+    }
+    if (targetPath.startsWith("/api/platform/payment-testing/pt_mock_1/sync")) {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "TezCheck timeout simulation" }),
+      });
+      return;
     }
     let payload = buildMockPayload(targetPath, route.request().method(), userPayload.userId);
     if (productsReindexed && targetPath.startsWith("/admin/search/index-status")) {
@@ -615,6 +645,10 @@ async function runAudit() {
       await ctx.addCookies([{ name: "sales_session", value: createSignedSessionCookie(ownerUser, sessionSecret), domain: originUrl.hostname, path: "/", httpOnly: true, sameSite: "Lax" }]);
       const page = await ctx.newPage();
       page.on("pageerror", (e) => findings.jsErrors.push(`${page.url()}: ${e.message}`));
+      page.on("dialog", async (dialog) => {
+        findings.interactions.push(`Unexpected browser dialog on /admin: ${dialog.type()} - ${dialog.message()}`);
+        await dialog.dismiss();
+      });
       await attachBrowserMocks(page, ownerUser);
 
       await page.goto(`${baseUrl}/admin`, { waitUntil: "domcontentloaded" });
@@ -633,11 +667,99 @@ async function runAudit() {
         }
       }
 
+      // Payment Testing subtab: assert error shows Toast instead of native alert() and passes Axe
+      await page.getByRole("button", { name: "Payment Testing" }).click();
+      await page.getByText("pt_mock_1").first().waitFor({ timeout: 5000 });
+      const syncBtn = page.getByRole("button", { name: "Provayderdan holatni yangilash" }).first();
+      await syncBtn.click();
+      const toastVisible = await page
+        .locator('[role="alert"]')
+        .filter({ hasText: /Sinxronizatsiya xatosi/i })
+        .first()
+        .isVisible()
+        .catch(() => false);
+      if (!toastVisible) {
+        await page
+          .locator('[role="alert"]')
+          .filter({ hasText: /Sinxronizatsiya xatosi/i })
+          .first()
+          .waitFor({ timeout: 4000 })
+          .catch(() => {
+            findings.interactions.push("Expected Toast error alert on PaymentTestingStudio sync failure");
+          });
+      }
+
       await page.setViewportSize({ width: 375, height: 812 });
       await page.waitForTimeout(250);
       const mobAdminOv = await page.evaluate(() => ({ w: document.documentElement.scrollWidth, iw: window.innerWidth }));
       if (mobAdminOv.w > mobAdminOv.iw + 2) {
         findings.overflows.push({ scope: `mobile_375#/admin`, scrollWidth: mobAdminOv.w, innerWidth: mobAdminOv.iw });
+      }
+      await ctx.close();
+    }
+
+    // 3. Verify Dashboard 30s fallback polling pauses when document.hidden is true
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await ctx.addCookies([{ name: "sales_session", value: createSignedSessionCookie(storeUser, sessionSecret), domain: originUrl.hostname, path: "/", httpOnly: true, sameSite: "Lax" }]);
+      const page = await ctx.newPage();
+      await page.addInitScript(() => {
+        const origSetInterval = window.setInterval.bind(window);
+        window.__selloiPollCallbacks = [];
+        window.setInterval = function (fn, delay, ...args) {
+          if (delay === 30000 && typeof fn === "function") {
+            window.__selloiPollCallbacks.push(() => fn(...args));
+          }
+          return origSetInterval(fn, delay, ...args);
+        };
+        let mockHidden = false;
+        window.__setMockHidden = (val) => {
+          mockHidden = Boolean(val);
+        };
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: () => mockHidden,
+        });
+      });
+
+      let overviewCalls = 0;
+      await attachBrowserMocks(page, storeUser);
+      // Force SSE disconnected so fallback 30s polling registers
+      await page.route("**/api/events**", async (route) => {
+        await route.fulfill({ status: 500, contentType: "text/plain", body: "offline" });
+      });
+      page.on("request", (req) => {
+        if (req.url().includes("/api/proxy") && req.url().includes("overview")) {
+          overviewCalls++;
+        }
+      });
+
+      await page.goto(`${baseUrl}/dashboard#overview`, { waitUntil: "domcontentloaded" });
+      await page.getByText("TechHub Toshkent").first().waitFor({ timeout: 10000 });
+      await page.waitForTimeout(500);
+
+      const registeredPolls = await page.evaluate(() => window.__selloiPollCallbacks.length);
+      if (registeredPolls === 0) {
+        findings.interactions.push("Expected 30s fallback polling interval to register when SSE is disconnected");
+      } else {
+        const beforeHidden = overviewCalls;
+        await page.evaluate(() => {
+          window.__setMockHidden(true);
+          window.__selloiPollCallbacks.forEach((cb) => cb());
+        });
+        await page.waitForTimeout(250);
+        if (overviewCalls !== beforeHidden) {
+          findings.interactions.push(`Expected no fallback poll while document.hidden=true, saw ${overviewCalls - beforeHidden} extra calls`);
+        }
+
+        await page.evaluate(() => {
+          window.__setMockHidden(false);
+          window.__selloiPollCallbacks.forEach((cb) => cb());
+        });
+        await page.waitForTimeout(300);
+        if (overviewCalls <= beforeHidden) {
+          findings.interactions.push("Expected fallback poll to resume when document.hidden returns to false");
+        }
       }
       await ctx.close();
     }

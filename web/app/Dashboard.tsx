@@ -1108,17 +1108,37 @@ function DashboardContent({
     };
   }, [authenticated, zone, activeOrgId, currentUser?.organizationId, loadMessages]);
 
-  // Fallback polling every 30 seconds only when SSE is disconnected
+  // Fallback polling every 30 seconds only when SSE is disconnected and tab is visible
   useEffect(() => {
     if (!authenticated || zone === "platform" || sseConnected) return;
-    const interval = setInterval(() => {
+
+    let lastPollAt = Date.now();
+    const pollTick = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      lastPollAt = Date.now();
       api<Overview>("/admin/overview").then(setOverview).catch(() => {});
       api<Conversation[]>("/admin/conversations").then(setConversations).catch(() => {});
       if (selectedRef.current !== null) {
         void loadMessages(selectedRef.current);
       }
-    }, 30000);
-    return () => clearInterval(interval);
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && !document.hidden && Date.now() - lastPollAt >= 5000) {
+        pollTick();
+      }
+    };
+
+    const interval = setInterval(pollTick, 30000);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+    };
   }, [authenticated, zone, sseConnected, loadMessages]);
 
   useEffect(() => {
@@ -2030,6 +2050,8 @@ function DashboardContent({
             onUpdateStoreSubscription={handleUpdateStoreSubscription}
             onSendDailyReport={handleSendPlatformDailyReport}
             onSendBroadcast={handleSendPlatformBroadcast}
+            onError={setError}
+            onSuccess={setSuccess}
           />
         ) : (
           <>

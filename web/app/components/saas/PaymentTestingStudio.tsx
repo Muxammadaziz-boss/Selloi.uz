@@ -22,6 +22,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/Card";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { Toast, ToastContainer } from "../ui/Toast";
 import { fetchApi } from "../../lib/api";
 
 export interface PaymentTestItem {
@@ -68,7 +69,12 @@ export interface PaymentTestStats {
 
 const PRESET_AMOUNTS = [1000, 2000, 3000, 5000, 10000];
 
-export function PaymentTestingStudio() {
+export interface PaymentTestingStudioProps {
+  onError?: (message: string) => void;
+  onSuccess?: (message: string) => void;
+}
+
+export function PaymentTestingStudio({ onError, onSuccess }: PaymentTestingStudioProps = {}) {
   // Amount & Environment State
   const [amountUzs, setAmountUzs] = useState<number>(1000);
   const [customInput, setCustomInput] = useState<string>("1000");
@@ -95,9 +101,41 @@ export function PaymentTestingStudio() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [syncBusyId, setSyncBusyId] = useState<string | null>(null);
 
-  // Details Modal
+  // Details Modal & Local Fallback Toast
   const [selectedTest, setSelectedTest] = useState<any | null>(null);
   const [detailsLoading, setDetailsLoading] = useState<boolean>(false);
+  const [localToast, setLocalToast] = useState<{ type: "error" | "success" | "info"; message: string } | null>(null);
+
+  const notifyError = useCallback(
+    (message: string) => {
+      if (onError) {
+        onError(message);
+      } else {
+        setLocalToast({ type: "error", message });
+      }
+    },
+    [onError]
+  );
+
+  const notifySuccess = useCallback(
+    (message: string) => {
+      if (onSuccess) {
+        onSuccess(message);
+      } else {
+        setLocalToast({ type: "success", message });
+      }
+    },
+    [onSuccess]
+  );
+
+  useEffect(() => {
+    if (!selectedTest) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedTest(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedTest]);
 
   // Fetch History and Stats
   const loadHistoryAndStats = useCallback(async () => {
@@ -230,8 +268,10 @@ export function PaymentTestingStudio() {
       }
 
       await loadHistoryAndStats();
+      notifySuccess(`To'lov holati yangilandi: ${String(res?.status || "OK").toUpperCase()}`);
     } catch (err: any) {
-      alert(`Sinxronizatsiya xatosi: ${err.message}`);
+      const msg = err instanceof Error ? err.message : String(err || "Noma'lum xatolik");
+      notifyError(`Sinxronizatsiya xatosi: ${msg}`);
     } finally {
       setSyncBusyId(null);
     }
@@ -245,7 +285,8 @@ export function PaymentTestingStudio() {
       const res = await fetchApi<any>(`/api/platform/payment-testing/${testId}`);
       setSelectedTest(res);
     } catch (err: any) {
-      alert(`Ma'lumotlarni yuklashda xatolik: ${err.message}`);
+      const msg = err instanceof Error ? err.message : String(err || "Noma'lum xatolik");
+      notifyError(`Ma'lumotlarni yuklashda xatolik: ${msg}`);
     } finally {
       setDetailsLoading(false);
     }
@@ -273,6 +314,15 @@ export function PaymentTestingStudio() {
 
   return (
     <div className="d-flex flex-column gap-4">
+      {localToast && (
+        <ToastContainer>
+          <Toast
+            type={localToast.type}
+            message={localToast.message}
+            onClose={() => setLocalToast(null)}
+          />
+        </ToastContainer>
+      )}
       {/* 1. Header Banner */}
       <div className="linear-card p-4">
         <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
@@ -803,6 +853,7 @@ export function PaymentTestingStudio() {
                         onClick={() => handleSyncStatus(item.test_id)}
                         loading={syncBusyId === item.test_id}
                         title="Provayderdan holatni yangilash"
+                        aria-label="Provayderdan holatni yangilash"
                         icon={<IconRefresh size={14} />}
                       />
                       <Button
@@ -835,6 +886,9 @@ export function PaymentTestingStudio() {
           className="modal modal-blur fade show d-block"
           style={{ backgroundColor: "rgba(0, 0, 0, 0.75)", zIndex: 1050 }}
           tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Test to'lovi tafsilotlari"
         >
           <div className="modal-dialog modal-dialog-centered modal-lg">
             <div className="modal-content border-secondary border-opacity-25" style={{ background: "var(--card-bg)" }}>
@@ -848,6 +902,7 @@ export function PaymentTestingStudio() {
                 <button
                   type="button"
                   className="btn-close"
+                  aria-label="Yopish"
                   onClick={() => setSelectedTest(null)}
                 />
               </div>

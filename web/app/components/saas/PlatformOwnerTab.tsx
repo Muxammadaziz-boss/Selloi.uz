@@ -153,6 +153,8 @@ interface PlatformOwnerTabProps {
   ) => Promise<any>;
   onSendDailyReport?: () => Promise<any>;
   onSendBroadcast?: (payload: { audience: string; message: string; dry_run?: boolean }) => Promise<any>;
+  onError?: (message: string) => void;
+  onSuccess?: (message: string) => void;
 }
 
 function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<string | number | boolean | null | undefined>>) {
@@ -192,6 +194,8 @@ export function PlatformOwnerTab({
   onUpdateStoreSubscription,
   onSendDailyReport,
   onSendBroadcast,
+  onError,
+  onSuccess,
 }: PlatformOwnerTabProps) {
   const [storeSearch, setStoreSearch] = useState("");
   const [storeStatusFilter, setStoreStatusFilter] = useState<"all" | "active" | "suspended">("all");
@@ -1611,7 +1615,7 @@ export function PlatformOwnerTab({
 
       {/* SUBTAB: PAYMENT TESTING STUDIO */}
       {subTab === "payment-testing" && (
-        <PaymentTestingStudio />
+        <PaymentTestingStudio onError={onError} onSuccess={onSuccess} />
       )}
 
       {/* SUBTAB: USAGE */}
