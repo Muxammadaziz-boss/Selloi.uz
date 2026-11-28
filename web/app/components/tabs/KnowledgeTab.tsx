@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { api } from "../../lib/dashboardApi";
+import { api, type SearchIndexStats } from "../../lib/dashboardApi";
 import { useLanguage } from "../../lib/i18n";
 import {
   IconBooks,
@@ -47,6 +47,7 @@ export interface KnowledgePostItem {
 export interface KnowledgeTabProps {
   channels: ConnectedChannelItem[];
   posts: KnowledgePostItem[];
+  indexStats?: SearchIndexStats | null;
   channelFilter: string;
   setChannelFilter: (val: string) => void;
   newChannelInput: string;
@@ -56,6 +57,7 @@ export interface KnowledgeTabProps {
   onDeleteChannel: (username: string) => void;
   onDeletePost: (id: number, messageId: number) => void;
   onExtractProducts: () => void;
+  onReindexKnowledge?: () => Promise<void>;
   onAddManualKnowledge?: (payload: { title: string; content: string; category?: string }) => Promise<boolean>;
   onUploadKnowledgeFile?: (payload: { filename: string; content_base64: string }) => Promise<boolean>;
   onOpenPlayground?: () => void;
@@ -65,6 +67,7 @@ export interface KnowledgeTabProps {
 export function KnowledgeTab({
   channels,
   posts,
+  indexStats,
   channelFilter,
   setChannelFilter,
   newChannelInput,
@@ -74,6 +77,7 @@ export function KnowledgeTab({
   onDeleteChannel,
   onDeletePost,
   onExtractProducts,
+  onReindexKnowledge,
   onAddManualKnowledge,
   onUploadKnowledgeFile,
   onOpenPlayground,
@@ -183,6 +187,18 @@ export function KnowledgeTab({
             >
               {t("knowledge.btn_extract")}
             </Button>
+            {onReindexKnowledge && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={onReindexKnowledge}
+                disabled={busy || posts.length === 0}
+                icon={<IconRefresh size={14} />}
+              >
+                {language === "uz" ? "Vektor indeksni yangilash" : "Reindex HNSW"}
+                {indexStats && indexStats.posts_pending > 0 ? ` (${indexStats.posts_pending})` : ""}
+              </Button>
+            )}
             <Button
               variant="primary"
               size="sm"
@@ -398,7 +414,14 @@ export function KnowledgeTab({
           }
         >
           <CardTitle>
-            Sinxronlangan Postlar Bazasi ({filteredPosts.length})
+            <span className="d-inline-flex flex-wrap align-items-center gap-2">
+              <span>Sinxronlangan Postlar Bazasi ({filteredPosts.length})</span>
+              {indexStats && indexStats.posts_total > 0 && (
+                <Badge variant={indexStats.posts_pending > 0 ? "warning" : "success"}>
+                  HNSW: {indexStats.posts_embedded}/{indexStats.posts_total}
+                </Badge>
+              )}
+            </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">

@@ -415,6 +415,129 @@ class KnowledgeService:
             logger.debug("Product embedding generation skipped for code=%s", getattr(product, "code", None))
         return False
 
+    async def get_index_stats(self, db: AsyncSession, organization_id: int) -> dict[str, Any]:
+        """Return active Product & ChannelPost vector embedding coverage counts for a tenant."""
+        from sqlalchemy import case
+
+        prod_row = (
+            await db.execute(
+                select(
+                    func.count(Product.id),
+                    func.coalesce(func.sum(case((Product.embedding.is_not(None), 1), else_=0)), 0),
+                ).where(
+                    Product.organization_id == organization_id,
+                    Product.is_active == True,  # noqa: E712
+                )
+            )
+        ).first()
+        post_row = (
+            await db.execute(
+                select(
+                    func.count(ChannelPost.id),
+                    func.coalesce(func.sum(case((ChannelPost.embedding.is_not(None), 1), else_=0)), 0),
+                ).where(ChannelPost.organization_id == organization_id)
+            )
+        ).first()
+
+        products_total = int(prod_row[0] or 0) if prod_row else 0
+        products_embedded = int(prod_row[1] or 0) if prod_row else 0
+        posts_total = int(post_row[0] or 0) if post_row else 0
+        posts_embedded = int(post_row[1] or 0) if post_row else 0
+
+        return {
+            "products_total": products_total,
+            "products_embedded": products_embedded,
+            "products_pending": max(0, products_total - products_embedded),
+            "posts_total": posts_total,
+            "posts_embedded": posts_embedded,
+            "posts_pending": max(0, posts_total - posts_embedded),
+            "hybrid_search": "hnsw_fts" if _is_postgresql(db) else "lexical_fts",
+        }
+
+    async def backfill_embeddings(
+        self,
+        db: AsyncSession,
+        organization_id: int,
+        *,
+        include_products: bool = True,
+        include_posts: bool = True,
+        batch_limit: int = 100,
+    ) -> dict[str, Any]:
+        """Generate missing vector embeddings for existing tenant products and channel posts."""
+        capped_limit = max(1, min(int(batch_limit), 200))
+        products_updated = 0
+        products_failed = 0
+        posts_updated = 0
+        posts_failed = 0
+
+        if include_products:
+            pending_products = (
+                await db.execute(
+                    select(Product)
+                    .where(
+                        Product.organization_id == organization_id,
+                        Product.is_active == True,  # noqa: E712
+                        Product.embedding.is_(None),
+                    )
+                    .order_by(Product.id.desc())
+                    .limit(capped_limit)
+                )
+            ).scalars().all()
+            for prod in pending_products:
+                text_body = product_embedding_text(prod)
+                if not text_body:
+                    continue
+                try:
+                    vec = await self.embed(text_body)
+                except Exception:
+                    vec = None
+                if vec:
+                    prod.embedding = vec
+                    products_updated += 1
+                else:
+                    products_failed += 1
+
+        if include_posts:
+            pending_posts = (
+                await db.execute(
+                    select(ChannelPost)
+                    .where(
+                        ChannelPost.organization_id == organization_id,
+                        ChannelPost.embedding.is_(None),
+                    )
+                    .order_by(ChannelPost.id.desc())
+                    .limit(capped_limit)
+                )
+            ).scalars().all()
+            for post in pending_posts:
+                content = "\n".join(part for part in [post.text, post.image_description] if part).strip()
+                if not content:
+                    continue
+                try:
+                    vec = await self.embed(content)
+                except Exception:
+                    vec = None
+                if vec:
+                    post.embedding = vec
+                    posts_updated += 1
+                else:
+                    posts_failed += 1
+
+        if products_updated > 0 or posts_updated > 0:
+            await db.commit()
+
+        stats = await self.get_index_stats(db, organization_id)
+        return {
+            **stats,
+            "ok": True,
+            "products_updated": products_updated,
+            "products_failed": products_failed,
+            "posts_updated": posts_updated,
+            "posts_failed": posts_failed,
+            "updated_count": products_updated + posts_updated,
+            "failed_count": products_failed + posts_failed,
+        }
+
     async def search(self, db: AsyncSession, query: str, limit: int = 6, organization_id: int | None = None) -> list[ChannelPost]:
         vector = None
         try:
@@ -701,6 +824,8 @@ class KnowledgeService:
                     warranty=parsed["warranty"],
                     is_active=True,
                 )
+                if len(created_products) < 25:
+                    await self.populate_product_embedding(new_prod)
                 db.add(new_prod)
                 created_products.append(new_prod)
 

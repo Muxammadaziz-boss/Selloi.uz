@@ -9,6 +9,7 @@ import {
   type OrderItem,
   type PendingConfirmState,
   type ProductItem,
+  type SearchIndexStats,
 } from "../lib/dashboardApi";
 
 interface UseChatAndCatalogActionsParams {
@@ -22,6 +23,7 @@ interface UseChatAndCatalogActionsParams {
   loadMessages: (id: number) => Promise<void>;
   products: ProductItem[];
   setProducts: React.Dispatch<React.SetStateAction<ProductItem[]>>;
+  setIndexStats?: React.Dispatch<React.SetStateAction<SearchIndexStats | null>>;
   editingProduct: ProductItem | null;
   setEditingProduct: (p: ProductItem | null) => void;
   newProduct: Partial<ProductItem>;
@@ -50,6 +52,7 @@ export function useChatAndCatalogActions({
   loadMessages,
   products,
   setProducts,
+  setIndexStats,
   editingProduct,
   setEditingProduct,
   newProduct,
@@ -420,6 +423,55 @@ export function useChatAndCatalogActions({
     });
   }
 
+  async function runVectorReindex(target: "products" | "knowledge") {
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    try {
+      const endpoint = target === "products" ? "/admin/products/reindex" : "/admin/knowledge/reindex";
+      const res = await api<SearchIndexStats & { products_updated?: number; posts_updated?: number; updated_count?: number }>(
+        endpoint,
+        { method: "POST" }
+      );
+      if (setIndexStats) {
+        setIndexStats({
+          products_total: res.products_total ?? 0,
+          products_embedded: res.products_embedded ?? 0,
+          products_pending: res.products_pending ?? 0,
+          posts_total: res.posts_total ?? 0,
+          posts_embedded: res.posts_embedded ?? 0,
+          posts_pending: res.posts_pending ?? 0,
+          hybrid_search: res.hybrid_search,
+        });
+      }
+      const updated = target === "products" ? res.products_updated ?? 0 : res.posts_updated ?? 0;
+      const pendingAfter = target === "products" ? res.products_pending ?? 0 : res.posts_pending ?? 0;
+      if (updated > 0) {
+        setSuccess(
+          target === "products"
+            ? `${updated} ta mahsulot HNSW vektor indeksiga qo'shildi.`
+            : `${updated} ta bilim bazasi yozuvi HNSW vektor indeksiga qo'shildi.`
+        );
+        await load();
+      } else if (pendingAfter > 0) {
+        setError("Embedding API kaliti sozlanmagan yoki vaqtincha javob bermadi; FTS matn indeksi faol.");
+      } else {
+        setSuccess(
+          target === "products"
+            ? "Barcha mahsulotlar HNSW vektor indeksida allaqachon mavjud."
+            : "Barcha bilim bazasi postlari allaqachon indekslangan."
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Vektor indeksni yangilashda xatolik");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const handleReindexProducts = async () => runVectorReindex("products");
+  const handleReindexKnowledge = async () => runVectorReindex("knowledge");
+
   return {
     perform,
     sendReply,
@@ -434,6 +486,8 @@ export function useChatAndCatalogActions({
     handleUploadKnowledgeFile,
     handleCreateOrder,
     handleExtractProductsFromPosts,
+    handleReindexProducts,
+    handleReindexKnowledge,
     handleUpdateOrderStatus,
     handleDeleteOrder,
     handleDeleteProduct,

@@ -61,6 +61,17 @@ export type KnowledgePost = {
   text: string;
   image_description: string;
   source_url?: string | null;
+  has_embedding?: boolean;
+};
+
+export type SearchIndexStats = {
+  products_total: number;
+  products_embedded: number;
+  products_pending: number;
+  posts_total: number;
+  posts_embedded: number;
+  posts_pending: number;
+  hybrid_search?: string;
 };
 
 export type ConnectedChannel = {
@@ -114,6 +125,7 @@ export type ProductItem = {
   price: string;
   stock: "In Stock" | "Low Stock" | "Pre-order";
   warranty: string;
+  has_embedding?: boolean;
 };
 
 export interface DashboardUser {

@@ -505,6 +505,7 @@ async def knowledge_posts(
         "text": row.text[:500],
         "image_description": row.image_description[:300],
         "source_url": row.source_url,
+        "has_embedding": row.embedding is not None,
         "posted_at": row.posted_at.isoformat() if row.posted_at else None,
     } for row in rows]
 
@@ -957,6 +958,7 @@ async def get_products(
         "price": p.price,
         "stock": p.stock,
         "warranty": p.warranty,
+        "has_embedding": p.embedding is not None,
     } for p in products]
 
 
@@ -1070,6 +1072,11 @@ async def bulk_import_products(
             )
             db.add(prod)
             imported.append(prod)
+
+    if len(imported) <= 10:
+        from app.services.knowledge import knowledge
+        for prod in imported:
+            await knowledge.populate_product_embedding(prod)
 
     await db.commit()
     for p in imported:
@@ -1185,6 +1192,46 @@ async def delete_product(
     product.is_active = False
     await db.commit()
     return {"ok": True, "deleted": code_or_id}
+
+
+@router.get("/search/index-status")
+async def get_search_index_status(
+    db: AsyncSession = Depends(get_db),
+    org_id: int = Depends(get_admin_tenant_id),
+):
+    """Return HNSW vector + FTS index coverage counts for active store products and knowledge posts."""
+    from app.services.knowledge import knowledge
+    return await knowledge.get_index_stats(db, org_id)
+
+
+@router.post("/products/reindex", dependencies=[Depends(require_permission("can_manage_products"))])
+async def reindex_products(
+    db: AsyncSession = Depends(get_db),
+    org_id: int = Depends(get_admin_tenant_id),
+):
+    """Generate missing HNSW vector embeddings for existing store catalog products."""
+    from app.services.knowledge import knowledge
+    return await knowledge.backfill_embeddings(
+        db,
+        org_id,
+        include_products=True,
+        include_posts=False,
+    )
+
+
+@router.post("/knowledge/reindex", dependencies=[Depends(require_permission("can_manage_knowledge"))])
+async def reindex_knowledge_posts(
+    db: AsyncSession = Depends(get_db),
+    org_id: int = Depends(get_admin_tenant_id),
+):
+    """Generate missing HNSW vector embeddings for channel posts and uploaded knowledge docs."""
+    from app.services.knowledge import knowledge
+    return await knowledge.backfill_embeddings(
+        db,
+        org_id,
+        include_products=False,
+        include_posts=True,
+    )
 
 
 # ---------------------------------------------------------------------------

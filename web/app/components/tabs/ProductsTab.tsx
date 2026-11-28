@@ -12,7 +12,9 @@ import {
   IconFilter,
   IconDownload,
   IconUpload,
+  IconRefresh,
 } from "@tabler/icons-react";
+import type { SearchIndexStats } from "../../lib/dashboardApi";
 import { downloadCsvExport } from "../../lib/csvExport";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/Card";
 import { Badge } from "../ui/Badge";
@@ -35,6 +37,7 @@ export interface ProductItem {
 
 export interface ProductsTabProps {
   products: ProductItem[];
+  indexStats?: SearchIndexStats | null;
   productSearch: string;
   setProductSearch: (s: string) => void;
   isAddingProduct: boolean;
@@ -47,11 +50,13 @@ export interface ProductsTabProps {
   onDeleteProduct: (p: any) => void;
   onExtractProducts: () => void;
   onBulkImportProducts?: (csvText: string) => Promise<boolean>;
+  onReindexProducts?: () => Promise<void>;
   busy: boolean;
 }
 
 export function ProductsTab({
   products,
+  indexStats,
   productSearch,
   setProductSearch,
   isAddingProduct,
@@ -64,6 +69,7 @@ export function ProductsTab({
   onDeleteProduct,
   onExtractProducts,
   onBulkImportProducts,
+  onReindexProducts,
   busy,
 }: ProductsTabProps) {
   const { language, t } = useLanguage();
@@ -140,6 +146,18 @@ export function ProductsTab({
             >
               {language === "uz" ? "Kanal postlaridan aniqlash" : "Extract from channel"}
             </Button>
+            {onReindexProducts && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={onReindexProducts}
+                disabled={busy || products.length === 0}
+                icon={<IconRefresh size={14} />}
+              >
+                {language === "uz" ? "Vektor indeksni yangilash" : "Reindex HNSW"}
+                {indexStats && indexStats.products_pending > 0 ? ` (${indexStats.products_pending})` : ""}
+              </Button>
+            )}
             <Button
               variant="primary"
               size="sm"
@@ -195,7 +213,16 @@ export function ProductsTab({
             </div>
           }
         >
-          <CardTitle>{t("products.title")} ({filteredProducts.length})</CardTitle>
+          <CardTitle>
+            <span className="d-inline-flex flex-wrap align-items-center gap-2">
+              <span>{t("products.title")} ({filteredProducts.length})</span>
+              {indexStats && indexStats.products_total > 0 && (
+                <Badge variant={indexStats.products_pending > 0 ? "warning" : "success"}>
+                  HNSW: {indexStats.products_embedded}/{indexStats.products_total}
+                </Badge>
+              )}
+            </span>
+          </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           {filteredProducts.length === 0 ? (

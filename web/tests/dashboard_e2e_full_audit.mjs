@@ -122,10 +122,19 @@ function buildMockPayload(apiPath, method = "GET", reqUserId = 101) {
   if (apiPath.startsWith("/admin/channels")) {
     return [{ id: 1, channel_username: "techhub_uz", title: "TechHub UZ", is_active: true, posts_count: 48 }];
   }
+  if (apiPath.startsWith("/admin/products/reindex")) {
+    return { ok: true, products_total: 2, products_embedded: 2, products_pending: 0, posts_total: 1, posts_embedded: 1, posts_pending: 0, products_updated: 1, updated_count: 1, hybrid_search: "hnsw_fts" };
+  }
+  if (apiPath.startsWith("/admin/knowledge/reindex")) {
+    return { ok: true, products_total: 2, products_embedded: 1, products_pending: 1, posts_total: 1, posts_embedded: 1, posts_pending: 0, posts_updated: 0, updated_count: 0, hybrid_search: "hnsw_fts" };
+  }
+  if (apiPath.startsWith("/admin/search/index-status")) {
+    return { products_total: 2, products_embedded: 1, products_pending: 1, posts_total: 1, posts_embedded: 1, posts_pending: 0, hybrid_search: "hnsw_fts" };
+  }
   if (apiPath.startsWith("/admin/products")) {
     return [
-      { id: "LAP-01", db_id: 1, name: "Asus TUF Gaming F15", category: "Gaming", specs: "RTX 4060, 16GB RAM", price: "$950", stock: "In Stock", warranty: "1 yil" },
-      { id: "PHN-02", db_id: 2, name: "iPhone 16 Pro 256GB", category: "Smartfonlar", specs: "256GB Desert Titanium", price: "$1,199", stock: "Low Stock", warranty: "1 yil" },
+      { id: "LAP-01", db_id: 1, name: "Asus TUF Gaming F15", category: "Gaming", specs: "RTX 4060, 16GB RAM", price: "$950", stock: "In Stock", warranty: "1 yil", has_embedding: true },
+      { id: "PHN-02", db_id: 2, name: "iPhone 16 Pro 256GB", category: "Smartfonlar", specs: "256GB Desert Titanium", price: "$1,199", stock: "Low Stock", warranty: "1 yil", has_embedding: false },
     ];
   }
   if (apiPath.startsWith("/admin/orders")) {
@@ -338,6 +347,7 @@ async function startMockBackendServer(port) {
 }
 
 async function attachBrowserMocks(page, userPayload) {
+  let productsReindexed = false;
   await page.route("**/api/proxy**", async (route) => {
     const reqUrl = new URL(route.request().url());
     const targetPath = decodeURIComponent(reqUrl.searchParams.get("path") || "");
@@ -345,10 +355,17 @@ async function attachBrowserMocks(page, userPayload) {
       await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Not found" }) });
       return;
     }
+    if (targetPath.startsWith("/admin/products/reindex")) {
+      productsReindexed = true;
+    }
+    let payload = buildMockPayload(targetPath, route.request().method(), userPayload.userId);
+    if (productsReindexed && targetPath.startsWith("/admin/search/index-status")) {
+      payload = { ...payload, products_embedded: 2, products_pending: 0 };
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(buildMockPayload(targetPath, route.request().method(), userPayload.userId)),
+      body: JSON.stringify(payload),
     });
   });
   await page.route("**/api/events**", async (route) => {
@@ -455,6 +472,21 @@ async function runAudit() {
               sample: v.nodes.slice(0, 2).map((n) => n.target.join(" ")),
             });
           }
+        }
+      }
+
+      // Check /products renders HNSW vector status badge and Reindex action button cleanly
+      await page.goto(`${baseUrl}/dashboard#products`, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(300);
+      const hnswBadgeVisible = await page.getByText("HNSW: 1/2").first().isVisible().catch(() => false);
+      if (!hnswBadgeVisible) {
+        findings.interactions.push("Expected HNSW: 1/2 index status badge visible on #products");
+      } else {
+        await page.getByRole("button", { name: /Vektor indeksni yangilash/i }).click();
+        await page.waitForTimeout(250);
+        const hnswUpdatedVisible = await page.getByText("HNSW: 2/2").first().isVisible().catch(() => false);
+        if (!hnswUpdatedVisible) {
+          findings.interactions.push("Expected HNSW: 2/2 after clicking Reindex button on #products");
         }
       }
 

@@ -145,3 +145,89 @@ async def test_postgresql_hnsw_fts_indexes_and_hybrid_search():
         assert any(p.code == f"SEM-{pid}" for p in prods)
         assert prods[0].code == f"SEM-{pid}"
         assert any(c.id == post.id for c in posts)
+
+
+@pytest.mark.anyio
+async def test_backfill_and_search_index_status_endpoints_tenant_isolated():
+    import httpx
+    from app.core.security import hash_password
+    from app.dependencies.auth import create_access_token
+    from app.main import app
+    from app.models import OrganizationMember, User
+
+    pid = os.getpid()
+    async with core_db.SessionLocal() as db:
+        org_a = Organization(name="Reindex Shop A", slug=f"reindex-a-{pid}")
+        org_b = Organization(name="Reindex Shop B", slug=f"reindex-b-{pid}")
+        user_a = User(
+            email=f"reindex_a_{pid}@selloi.uz",
+            full_name="Reindex Boss A",
+            hashed_password=hash_password("Pass123!"),
+            email_verified=True,
+            telegram_user_id=970000000 + (pid % 100000) * 10 + 1,
+        )
+        db.add_all([org_a, org_b, user_a])
+        await db.flush()
+        db.add(OrganizationMember(organization_id=org_a.id, user_id=user_a.id, role="owner"))
+
+        p_a = Product(
+            organization_id=org_a.id,
+            code=f"RA-{pid}",
+            name="Samsung Galaxy S25 Ultra",
+            category="Smartphones",
+            specs="512GB Titanium",
+            price="$1200",
+            is_active=True,
+            embedding=None,
+        )
+        p_b = Product(
+            organization_id=org_b.id,
+            code=f"RB-{pid}",
+            name="Other Store Watch",
+            category="Watches",
+            specs="AMOLED",
+            price="$250",
+            is_active=True,
+            embedding=None,
+        )
+        post_a = ChannelPost(
+            organization_id=org_a.id,
+            channel_username=f"reindex_ch_{pid}",
+            telegram_message_id=950000 + pid,
+            text="Samsung Galaxy S25 Ultra rasmiy kafolat bilan",
+            embedding=None,
+        )
+        db.add_all([p_a, p_b, post_a])
+        await db.commit()
+
+        token_a = create_access_token(user_a.id, user_a.email)
+        headers_a = {"Authorization": f"Bearer {token_a}", "X-Organization-Id": str(org_a.id)}
+        dim_vec = [0.1] * 1536
+
+        with patch("app.services.knowledge.knowledge.embed", AsyncMock(return_value=dim_vec)):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                status_before = await client.get("/admin/search/index-status", headers=headers_a)
+                assert status_before.status_code == 200
+                data_before = status_before.json()
+                assert data_before["products_total"] == 1
+                assert data_before["products_embedded"] == 0
+                assert data_before["products_pending"] == 1
+                assert data_before["posts_total"] == 1
+                assert data_before["posts_pending"] == 1
+
+                reidx_prod = await client.post("/admin/products/reindex", headers=headers_a)
+                assert reidx_prod.status_code == 200
+                prod_res = reidx_prod.json()
+                assert prod_res["products_updated"] == 1
+                assert prod_res["products_pending"] == 0
+
+                reidx_post = await client.post("/admin/knowledge/reindex", headers=headers_a)
+                assert reidx_post.status_code == 200
+                post_res = reidx_post.json()
+                assert post_res["posts_updated"] == 1
+                assert post_res["posts_pending"] == 0
+
+        await db.refresh(p_b)
+        assert p_b.embedding is None  # Tenant B remained strictly untouched
+

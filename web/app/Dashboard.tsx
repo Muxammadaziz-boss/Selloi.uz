@@ -89,6 +89,7 @@ import {
   type Overview,
   type PendingConfirmState,
   type ProductItem,
+  type SearchIndexStats,
   INITIAL_ORDERS,
   INITIAL_PRODUCTS,
   PERMISSION_CATEGORIES_EN,
@@ -518,6 +519,7 @@ function DashboardContent({
   const [channelFilter, setChannelFilter] = useState("all");
   const [orders, setOrders] = useState<OrderItem[]>(INITIAL_ORDERS);
   const [products, setProducts] = useState<ProductItem[]>(INITIAL_PRODUCTS);
+  const [indexStats, setIndexStats] = useState<SearchIndexStats | null>(null);
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
   const [isAddingProduct, setIsAddingProduct] = useState(false);
   const [newProduct, setNewProduct] = useState<Partial<ProductItem>>({
@@ -733,7 +735,7 @@ function DashboardContent({
     setLoading(true);
     setError("");
     try {
-      const [o, c, p, a, s, chList, prodsList, ordersList, tenantLogsRes, storePayCfg, followupRes, reportRes] = await Promise.all([
+      const [o, c, p, a, s, chList, prodsList, ordersList, tenantLogsRes, storePayCfg, followupRes, reportRes, idxStats] = await Promise.all([
         api<Overview>("/admin/overview"),
         api<Conversation[]>("/admin/conversations"),
         api<KnowledgePost[]>("/admin/knowledge"),
@@ -746,6 +748,7 @@ function DashboardContent({
         api<StorePaymentConfigData>("/admin/payments/config").catch(() => null),
         api<FollowupBundle>("/admin/followup/config").catch(() => null),
         api<StoreReportBundle>("/admin/reports/config").catch(() => null),
+        api<SearchIndexStats>("/admin/search/index-status").catch(() => null),
       ]);
       setOverview(o);
       setConversations(c);
@@ -758,6 +761,7 @@ function DashboardContent({
       setStorePaymentConfig(storePayCfg);
       setFollowupBundle(followupRes);
       setReportBundle(reportRes);
+      setIndexStats(idxStats);
       const serverNotes: Record<number, string> = {};
       (c || []).forEach((conv) => {
         if (conv.note) {
@@ -796,6 +800,8 @@ function DashboardContent({
     handleSaveProductEdit,
     handleCreateProduct,
     handleExtractProductsFromPosts,
+    handleReindexProducts,
+    handleReindexKnowledge,
     handleUpdateOrderStatus,
     handleDeleteOrder,
     handleDeleteProduct,
@@ -818,6 +824,7 @@ function DashboardContent({
     loadMessages,
     products,
     setProducts,
+    setIndexStats,
     editingProduct,
     setEditingProduct,
     newProduct,
@@ -2089,6 +2096,7 @@ function DashboardContent({
               <KnowledgeTab
                 channels={channels}
                 posts={posts}
+                indexStats={indexStats}
                 channelFilter={channelFilter}
                 setChannelFilter={setChannelFilter}
                 newChannelInput={newChannelInput}
@@ -2098,6 +2106,7 @@ function DashboardContent({
                 onDeleteChannel={handleDeleteChannel}
                 onDeletePost={handleDeletePost}
                 onExtractProducts={handleExtractProductsFromPosts}
+                onReindexKnowledge={handleReindexKnowledge}
                 onAddManualKnowledge={handleAddManualKnowledge}
                 onUploadKnowledgeFile={handleUploadKnowledgeFile}
                 onOpenPlayground={handleOpenPlayground}
@@ -2108,6 +2117,7 @@ function DashboardContent({
             {tab === "products" && (
               <ProductsTab
                 products={products}
+                indexStats={indexStats}
                 productSearch={productSearch}
                 setProductSearch={setProductSearch}
                 isAddingProduct={isAddingProduct}
@@ -2123,6 +2133,7 @@ function DashboardContent({
                 onDeleteProduct={handleDeleteProduct}
                 onExtractProducts={handleExtractProductsFromPosts}
                 onBulkImportProducts={handleBulkImportProducts}
+                onReindexProducts={handleReindexProducts}
                 busy={busy}
               />
             )}
