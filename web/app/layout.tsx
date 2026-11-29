@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Quicksand } from "next/font/google";
 import "@tabler/core/dist/css/tabler.min.css";
 import "./globals.css";
+import PostHogProvider from "@/components/PostHogProvider";
 
 const quicksand = Quicksand({
   subsets: ["latin", "latin-ext"],
@@ -256,7 +257,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           }}
         />
       </head>
-      <body className={`${quicksand.variable} ${quicksand.className}`} style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)", fontFamily: "var(--font-sans)" }} suppressHydrationWarning>{children}</body>
+      <body className={`${quicksand.variable} ${quicksand.className}`} style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)", fontFamily: "var(--font-sans)" }} suppressHydrationWarning>{children}<PostHogProvider /></body>
     </html>
   );
 }
