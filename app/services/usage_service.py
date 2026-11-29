@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import (
     ConnectedChannel,
@@ -122,26 +122,46 @@ async def get_or_create_usage_record(
 ) -> UsageRecord:
     """Fetch or initialize usage record for the given metric and period."""
     p = period or current_period_key()
-    res = await db.execute(
-        select(UsageRecord).where(
-            UsageRecord.organization_id == organization_id,
-            UsageRecord.metric == metric,
-            UsageRecord.period == p,
-        )
+    lookup = select(UsageRecord).where(
+        UsageRecord.organization_id == organization_id,
+        UsageRecord.metric == metric,
+        UsageRecord.period == p,
     )
-    record = res.scalar_one_or_none()
-    if not record:
+    record = (await db.execute(lookup)).scalar_one_or_none()
+    if record is None:
         limits, _code = await get_org_plan_limits(db, organization_id)
         metric_limit = limits.get(metric, 1000)
-        record = UsageRecord(
-            organization_id=organization_id,
-            metric=metric,
-            period=p,
-            used=0,
-            limit=metric_limit,
-        )
-        db.add(record)
-        await db.flush()
+        dialect_name = db.bind.dialect.name if db.bind is not None else "postgresql"
+        try:
+            if dialect_name == "sqlite":
+                from sqlalchemy.dialects.sqlite import insert as dialect_insert
+            else:
+                from sqlalchemy.dialects.postgresql import insert as dialect_insert
+            await db.execute(
+                dialect_insert(UsageRecord)
+                .values(
+                    organization_id=organization_id,
+                    metric=metric,
+                    period=p,
+                    used=0,
+                    limit=metric_limit,
+                )
+                .on_conflict_do_nothing(index_elements=["organization_id", "metric", "period"])
+            )
+        except Exception:
+            db.add(
+                UsageRecord(
+                    organization_id=organization_id,
+                    metric=metric,
+                    period=p,
+                    used=0,
+                    limit=metric_limit,
+                )
+            )
+            await db.flush()
+        record = (await db.execute(lookup)).scalar_one_or_none()
+        if record is None:
+            raise RuntimeError("UsageRecord yaratib bo'lmadi")
     return record
 
 
@@ -188,13 +208,16 @@ async def increment_usage(
     amount: int = 1,
     period: str | None = None,
 ) -> UsageRecord:
-    """Safely increments usage counter for monthly or tracked metric."""
+    """Safely increments usage counter atomically for monthly or tracked metric."""
     rec = await get_or_create_usage_record(db, organization_id, metric, period)
-    rec.used += amount
     limits, _ = await get_org_plan_limits(db, organization_id)
-    if metric in limits:
-        rec.limit = limits[metric]
-    await db.flush()
+    new_limit = limits.get(metric, rec.limit)
+    await db.execute(
+        update(UsageRecord)
+        .where(UsageRecord.id == rec.id)
+        .values(used=UsageRecord.used + amount, limit=new_limit)
+    )
+    await db.refresh(rec)
     return rec
 
 

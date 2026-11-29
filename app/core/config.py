@@ -148,6 +148,17 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Production security failure: ENCRYPTION_KEY must be configured with a 32-byte urlsafe Fernet key."
                 )
+
+            # 6. Internal Ingest Token (mandatory in production: guards cross-tenant knowledge ingest)
+            if (
+                not self.internal_ingest_token
+                or len(self.internal_ingest_token) < 16
+                or self.internal_ingest_token in KNOWN_INSECURE_SECRETS
+            ):
+                raise ValueError(
+                    "Production security failure: INTERNAL_INGEST_TOKEN must be configured with a strong, "
+                    "non-default secret at least 16 characters long."
+                )
         else:
             # Development and test convenience fallback
             if not self.jwt_secret:

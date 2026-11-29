@@ -985,7 +985,11 @@ async def create_product(
     from app.services.knowledge import knowledge
     await knowledge.populate_product_embedding(product)
     db.add(product)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=f"'{code}' kodi allaqachon mavjud")
     await db.refresh(product)
     return {
         "id": product.code,
@@ -1113,7 +1117,8 @@ async def update_product(
     if is_num:
         cond = cond | (Product.id == int(code_or_id))
     stmt = select(Product).where(Product.organization_id == org_id, cond)
-    product = (await db.execute(stmt)).scalar_one_or_none()
+    rows = list((await db.execute(stmt)).scalars().all())
+    product = next((p for p in rows if p.code == code_or_id), rows[0] if rows else None)
     if not product:
         raise HTTPException(status_code=404, detail="Mahsulot topilmadi")
 
@@ -1186,7 +1191,8 @@ async def delete_product(
     if is_num:
         cond = cond | (Product.id == int(code_or_id))
     stmt = select(Product).where(Product.organization_id == org_id, cond)
-    product = (await db.execute(stmt)).scalar_one_or_none()
+    rows = list((await db.execute(stmt)).scalars().all())
+    product = next((p for p in rows if p.code == code_or_id), rows[0] if rows else None)
     if not product:
         raise HTTPException(status_code=404, detail="Mahsulot topilmadi")
     product.is_active = False
@@ -2270,6 +2276,15 @@ async def mark_order_paid(
     ).scalars().first()
 
     if payment is None:
+        parsed_amount = parse_amount_uzs(order.amount)
+        if parsed_amount <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Buyurtma summasi UZS da aniqlanmagan (USD yoki bo'sh qiymat). "
+                    "Avval to'lov havolasini yuboring yoki buyurtma summasini UZS da kiriting."
+                ),
+            )
         ref = f"manual_{org_id}_{order.id}_{secrets.token_hex(4)}"
         payment = StoreOrderPayment(
             organization_id=org_id,
@@ -2278,7 +2293,7 @@ async def mark_order_paid(
             provider="manual_card",
             bill_id=ref,
             external_reference=ref,
-            amount_uzs=max(1000, parse_amount_uzs(order.amount)),
+            amount_uzs=parsed_amount,
             status="pending",
             description=(order.product_summary or f"Buyurtma #{order.id}")[:250],
         )

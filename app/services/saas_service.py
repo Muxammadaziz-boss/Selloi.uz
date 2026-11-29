@@ -369,7 +369,7 @@ async def seed_plans_and_defaults(db: AsyncSession):
     sub = sub_res.scalar_one_or_none()
     now = datetime.now(timezone.utc)
     pro_plan = plan_records.get("pro") or plan_records["start"]
-    if not sub:
+    if not sub and not settings.is_production:
         sub = Subscription(
             organization_id=default_org.id,
             plan_id=pro_plan.id,
@@ -419,7 +419,7 @@ async def seed_plans_and_defaults(db: AsyncSession):
 
     # 7. Seed Default Catalog Products if empty
     prod_count = await db.scalar(select(func.count(Product.id)).where(Product.organization_id == default_org.id))
-    if prod_count == 0:
+    if prod_count == 0 and not settings.is_production:
         default_catalog = [
             {"code": "LAP-01", "name": "Asus TUF Gaming FX505GE", "category": "Gaming", "specs": "i7-8750H / 16GB RAM / 512GB SSD / GTX1050ti 4GB", "price": "$340", "stock": "In Stock", "warranty": "2 oy kafolat"},
             {"code": "LAP-02", "name": "Lenovo ThinkPad E14 Gen 4", "category": "Business", "specs": "Ryzen 5 5625U / 16GB RAM / 512GB NVMe / 14' IPS FHD", "price": "$430", "stock": "In Stock", "warranty": "3 oy kafolat"},
@@ -478,7 +478,7 @@ async def create_organization_with_trial(
         ai_personality=ai_personality,
         custom_system_prompt=custom_system_prompt,
         telegram_bot_token=encrypted_token,
-        webhook_secret=webhook_secret,
+        webhook_secret=encrypt_secret(webhook_secret),
         telegram_api_id=telegram_api_id,
         telegram_api_hash=encrypted_api_hash,
         telegram_phone=telegram_phone.strip() if telegram_phone else None,

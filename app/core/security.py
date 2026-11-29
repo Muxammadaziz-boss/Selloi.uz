@@ -102,11 +102,16 @@ def _get_redis_safe():
         return None
 
 
+_AUTH_RL_REDIS_WARNED = False
+
+
 def _read_window_timestamps(key: str, window_seconds: int) -> list[float]:
     """Read and prune sliding-window attempt timestamps from Redis (preferred) or memory."""
+    global _AUTH_RL_REDIS_WARNED
     now = time.time()
     cutoff = now - window_seconds
     r = _get_redis_safe()
+    redis_ok = False
     if r is not None:
         try:
             rkey = f"auth_rl:{key}"
@@ -115,7 +120,22 @@ def _read_window_timestamps(key: str, window_seconds: int) -> list[float]:
             pipe.zrange(rkey, 0, -1, withscores=True)
             res = pipe.execute()
             entries = res[1] or []
+            redis_ok = True
             return [float(score) for _member, score in entries]
+        except Exception:
+            pass
+
+    if settings.is_production and not _AUTH_RL_REDIS_WARNED:
+        _AUTH_RL_REDIS_WARNED = True
+        try:
+            from app.services.alert_service import schedule_owner_alert
+            schedule_owner_alert(
+                "Auth rate-limit Redis unavailable",
+                "Production'da auth rate-limit Redis'siz in-memory fallback'da ishlayapti. "
+                "Bu multi-worker/multi-replica deploy'da brute-force himoyasini susaytiradi. "
+                "REDIS_URL ni tekshiring.",
+                fingerprint="auth_rl:redis_down",
+            )
         except Exception:
             pass
 

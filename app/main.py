@@ -249,7 +249,8 @@ async def lifespan(application: FastAPI):
 
     # Safe standalone migrations (individual transactions so one skip does not abort others)
     migration_statements = [
-        "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS webhook_secret VARCHAR(64)",
+        "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS webhook_secret TEXT",
+        "ALTER TABLE organizations ALTER COLUMN webhook_secret TYPE TEXT",
         "ALTER TABLE organizations ALTER COLUMN telegram_bot_token TYPE TEXT",
         "ALTER TABLE organizations ALTER COLUMN openai_api_key TYPE TEXT",
         "ALTER TABLE organizations ALTER COLUMN gemini_api_key TYPE TEXT",
@@ -354,6 +355,20 @@ async def lifespan(application: FastAPI):
             logger.critical("Production startup aborted during database readiness verification: %s", e)
             raise
         logger.warning("Database readiness inspection notice: %s", e)
+
+    # 4. Production fail-closed: distributed rate-limit / session-revocation state requires Redis
+    if settings.is_production:
+        try:
+            from app.core.rate_limit import limiter
+            r = limiter._get_redis()
+            if r is None or not r.ping():
+                raise RuntimeError("Redis ping failed")
+        except Exception as e:
+            logger.critical(
+                "Production startup fail-closed: Redis is required for distributed rate limiting, "
+                "auth attempt tracking and token revocation (%s)", e,
+            )
+            raise RuntimeError("Production startup aborted: Redis unavailable") from e
 
     # Synchronize serial primary key sequences
     for tbl in ["organizations", "users", "organization_members", "plans", "subscriptions"]:
@@ -461,8 +476,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Organization-Id", "X-Admin-Token", "Accept", "X-Requested-With"],
 )
 app.include_router(webhook_router)
 app.include_router(onboarding_router)
@@ -473,6 +488,17 @@ app.include_router(platform_router)
 app.include_router(demo_router, prefix="/api/v1/demo")
 app.include_router(demo_router, prefix="/api/demo")
 
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if settings.is_production:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 @app.exception_handler(Exception)

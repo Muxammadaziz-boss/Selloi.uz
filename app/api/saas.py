@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.db import get_db
 from app.core.logging import get_logger
-from app.core.security import encrypt_secret
+from app.core.security import decrypt_secret, encrypt_secret
 from app.models import Admin, CustomerPricing, Organization, OrganizationMember, PaymentBill, Plan, Subscription, SubscriptionConsent, User, WebhookEvent
 from app.services.billing_service import billing_service
 from app.services.bot_manager import bot_manager
@@ -625,8 +625,12 @@ async def set_org_webhook_endpoint(
     if not org.decrypted_bot_token:
         raise HTTPException(status_code=400, detail="Tashkilotda bot token mavjud emas")
     if not org.webhook_secret:
-        org.webhook_secret = secrets.token_urlsafe(32)
+        org.webhook_secret = encrypt_secret(secrets.token_urlsafe(32))
         await db.commit()
+    elif not org.webhook_secret.startswith("gAAAAA"):
+        org.webhook_secret = encrypt_secret(decrypt_secret(org.webhook_secret))
+        await db.commit()
+    plain_webhook_secret = decrypt_secret(org.webhook_secret)
 
     if not settings.public_webhook_url:
         raise HTTPException(
@@ -637,7 +641,7 @@ async def set_org_webhook_endpoint(
     webhook_url = f"{settings.public_webhook_url.rstrip('/')}/telegram/webhook/{org.slug}"
     tg_svc = get_telegram_service(org.decrypted_bot_token)
     try:
-        res = await tg_svc.set_webhook(webhook_url, secret_token=org.webhook_secret)
+        res = await tg_svc.set_webhook(webhook_url, secret_token=plain_webhook_secret)
         return {
             "status": "ok",
             "webhook_url": webhook_url,
@@ -739,7 +743,7 @@ async def update_current_organization(
         tok = req.telegram_bot_token.strip() or None
         org.telegram_bot_token = encrypt_secret(tok) if tok else None
         if tok and not org.webhook_secret:
-            org.webhook_secret = secrets.token_urlsafe(32)
+            org.webhook_secret = encrypt_secret(secrets.token_urlsafe(32))
     if req.telegram_api_id is not None:
         org.telegram_api_id = req.telegram_api_id
     if req.telegram_api_hash is not None:

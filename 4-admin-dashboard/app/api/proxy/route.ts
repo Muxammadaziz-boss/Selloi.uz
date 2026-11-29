@@ -1,21 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHmac } from "node:crypto";
-import { sessionCookieName, verifySession } from "@/lib/session";
-
-function signBackendJwt(userId: number, email: string, secret: string): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
-  const payload = Buffer.from(
-    JSON.stringify({
-      sub: String(userId),
-      email,
-      exp: now + 3600,
-      iat: now,
-    })
-  ).toString("base64url");
-  const signature = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
-  return `${header}.${payload}.${signature}`;
-}
+import {
+  extractTokenVersionFromJwt,
+  sessionCookieName,
+  signBackendJwt,
+  verifySession,
+} from "@/lib/session";
 
 async function proxy(request: NextRequest) {
   const backend = process.env.BACKEND_URL || "http://127.0.0.1:8000";
@@ -33,40 +22,127 @@ async function proxy(request: NextRequest) {
   const sessionData = verifySession(session, sessionSecret);
 
   const path = request.nextUrl.searchParams.get("path") || "";
-  const isPublicOnboarding =
+  const isPublicRoute =
     path === "/api/organizations/verify-token" ||
     path === "/api/organizations/verify-channel" ||
     path === "/api/saas/organizations" ||
-    path.startsWith("/api/onboarding/");
+    path.startsWith("/api/onboarding/") ||
+    path === "/api/plans" ||
+    path.startsWith("/api/plans?") ||
+    path.startsWith("/api/plans/");
 
-  // All proxy endpoints require a session, except public SaaS onboarding/verification routes
-  if (!sessionData && !isPublicOnboarding) {
+  // All proxy endpoints require a session, except public SaaS onboarding/verification routes and public catalog
+  if (!sessionData && !isPublicRoute) {
     return NextResponse.json({ detail: "Avval admin panelga kiring" }, { status: 401 });
+  }
+
+  // Block incomplete/unverified users from hitting dashboard/admin/platform/org APIs via proxy
+  if (
+    sessionData &&
+    sessionData.fullyVerified === false &&
+    !path.startsWith("/api/v1/auth/") &&
+    !isPublicRoute
+  ) {
+    return NextResponse.json(
+      {
+        error: "ACCOUNT_VERIFICATION_REQUIRED",
+        missing_steps: sessionData.missingSteps || [],
+        detail: "To'liq kirish uchun email (OTP) va Telegram hisobingizni tasdiqlang.",
+      },
+      { status: 403 }
+    );
   }
 
   if (!path.startsWith("/admin/") && !path.startsWith("/api/")) {
     return NextResponse.json({ detail: "Proxy path ruxsat etilmagan" }, { status: 400 });
   }
 
+  // Prevent directory traversal, protocol injection, and open proxy abuse
+  if (path.includes("..") || path.includes("://") || path.startsWith("//")) {
+    return NextResponse.json({ detail: "Noto'g'ri proxy formati" }, { status: 400 });
+  }
+
+  // Strict 2-part separation at BFF layer: regular store owners cannot call /api/platform/*
+  if (path.startsWith("/api/platform")) {
+    const hasPlatformAccess = Boolean(sessionData?.isPlatformOwner || sessionData?.isPlatformAdmin);
+    if (!hasPlatformAccess) {
+      return NextResponse.json(
+        { detail: "Faqat Sayt egasi (Owner) yoki tayinlangan Sayt Admini kirishi mumkin" },
+        { status: 403 }
+      );
+    }
+  }
+
+  // Request body payload size guard (max 10MB)
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (contentLength > 10 * 1024 * 1024) {
+    return NextResponse.json(
+      { detail: "Yuklanayotgan ma'lumot hajmi juda katta (maksimal 10MB)" },
+      { status: 413 }
+    );
+  }
+
+  // CSRF defense for cookie-authenticated state-changing requests
+  const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(request.method);
+  if (isMutation && sessionData) {
+    const origin = request.headers.get("origin");
+    const referer = request.headers.get("referer");
+    const host = request.headers.get("host") || "";
+    if (origin) {
+      try {
+        const originHost = new URL(origin).host;
+        if (originHost !== host && !host.startsWith("localhost") && !originHost.startsWith("localhost") && !host.includes("127.0.0.1")) {
+          return NextResponse.json({ detail: "CSRF tekshiruvidan o'tmadi: Origin mos kelmadi" }, { status: 403 });
+        }
+      } catch {
+        return NextResponse.json({ detail: "Noto'g'ri Origin formati" }, { status: 400 });
+      }
+    } else if (referer) {
+      try {
+        const refererHost = new URL(referer).host;
+        if (refererHost !== host && !host.startsWith("localhost") && !refererHost.startsWith("localhost") && !host.includes("127.0.0.1")) {
+          return NextResponse.json({ detail: "CSRF tekshiruvidan o'tmadi: Referer mos kelmadi" }, { status: 403 });
+        }
+      } catch {
+        return NextResponse.json({ detail: "Noto'g'ri Referer formati" }, { status: 400 });
+      }
+    }
+  }
+
   const target = `${backend.replace(/\/$/, "")}${path}`;
   const requestedOrgId =
     request.headers.get("x-organization-id") || request.nextUrl.searchParams.get("organization_id");
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
+  // Extract trustworthy client IP from connection headers
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  const realIp = request.headers.get("x-real-ip") || (forwardedFor ? forwardedFor.split(",")[0].trim() : "127.0.0.1");
 
-  // Attach identity: Forward cryptographically signed JWT
-  if (jwtSecret) {
-    const userId = sessionData?.userId ?? 1;
-    const userEmail = sessionData?.email || (sessionData ? `user_${sessionData.userId}@aisales.uz` : "onboarding@selloi.uz");
-    const userJwt = signBackendJwt(userId, userEmail, jwtSecret);
+  const reqContentType = request.headers.get("content-type") || "";
+  const isMultipart = reqContentType.toLowerCase().includes("multipart/form-data");
+
+  const headers: Record<string, string> = {
+    "X-Real-IP": realIp,
+    "X-Forwarded-For": realIp,
+  };
+  if (isMultipart) {
+    headers["Content-Type"] = reqContentType;
+  } else {
+    headers["Content-Type"] = reqContentType || "application/json";
+  }
+
+  // Attach identity ONLY for authenticated sessions. Public routes never receive
+  // an impersonated user JWT — anonymous requests must stay anonymous.
+  if (sessionData && jwtSecret) {
+    const userId = sessionData.userId;
+    const userEmail = sessionData.email || `user_${sessionData.userId}@aisales.uz`;
+    const tv = sessionData.tokenVersion ?? extractTokenVersionFromJwt(sessionData.backendToken);
+    const userJwt = signBackendJwt(userId, userEmail, jwtSecret, tv);
     headers["Authorization"] = `Bearer ${userJwt}`;
   } else if (sessionData?.backendToken) {
     headers["Authorization"] = `Bearer ${sessionData.backendToken}`;
-  } else {
+  } else if (!isPublicRoute) {
     return NextResponse.json(
-      { detail: "JWT_SECRET sozlanmagan — autentifikatsiya amalga oshirilmadi" },
+      { detail: "JWT_SECRET sozlanmagan: autentifikatsiya amalga oshirilmadi" },
       { status: 500 }
     );
   }
@@ -84,19 +160,24 @@ async function proxy(request: NextRequest) {
   };
 
   if (request.method !== "GET" && request.method !== "HEAD") {
-    init.body = await request.text();
+    init.body = isMultipart ? await request.arrayBuffer() : await request.text();
   }
 
   try {
     const response = await fetch(target, init);
     const contentType = response.headers.get("content-type") || "application/json";
     const data = await response.arrayBuffer();
+    const resHeaders: Record<string, string> = {
+      "Content-Type": contentType,
+      "Cache-Control": response.headers.get("cache-control") || "no-store",
+    };
+    const contentDisposition = response.headers.get("content-disposition");
+    if (contentDisposition) {
+      resHeaders["Content-Disposition"] = contentDisposition;
+    }
     return new NextResponse(data, {
       status: response.status,
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": response.headers.get("cache-control") || "no-store",
-      },
+      headers: resHeaders,
     });
   } catch {
     return NextResponse.json({ detail: "Backend bilan aloqa yo'q" }, { status: 502 });

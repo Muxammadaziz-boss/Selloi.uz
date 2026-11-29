@@ -25,6 +25,12 @@ from app.services.telegram import TelegramService, get_telegram_service, telegra
 logger = get_logger(__name__)
 router = APIRouter(tags=["telegram"])
 _WEBHOOK_BG_TASKS: set[asyncio.Task] = set()
+_WEBHOOK_BG_SEMAPHORE = asyncio.Semaphore(8)
+
+
+async def _run_webhook_job(job) -> None:
+    async with _WEBHOOK_BG_SEMAPHORE:
+        await job
 
 
 def _date(value: str | None) -> datetime | None:
@@ -964,7 +970,20 @@ async def _handle_direct_bot_message(message: dict, db: AsyncSession, organizati
     if is_shared_bot:
         from app.services.shared_bot_routing import resolve_customer_shared_bot_org_id
         resolved_org_id = await resolve_customer_shared_bot_org_id(db, int(chat_id))
-        effective_org_id = resolved_org_id or 1
+        if resolved_org_id is None:
+            try:
+                shared_tg = telegram or get_telegram_service()
+                if shared_tg is not None:
+                    await shared_tg.send_message(
+                        int(chat_id),
+                        "Assalomu alaykum! 👋\n\n"
+                        "Siz hali hech bir do'konga ulanmagansiz. Xarid qilish uchun "
+                        "do'kon havolasidagi tugmani bosing — u sizni to'g'ri do'konga ulaydi.",
+                    )
+            except Exception:
+                pass
+            return
+        effective_org_id = resolved_org_id
     else:
         effective_org_id = int(organization_id)
 
@@ -1160,7 +1179,8 @@ async def telegram_webhook(
                 raise HTTPException(status_code=403, detail="Tashkilot faol emas")
             org_id = org_row.id
             if org_row.webhook_secret:
-                expected = org_row.webhook_secret
+                from app.core.security import decrypt_secret
+                expected = decrypt_secret(org_row.webhook_secret)
     if not expected:
         expected = settings.telegram_webhook_secret
 
@@ -1232,9 +1252,9 @@ async def telegram_webhook(
         if not settings.is_testing and not getattr(settings, "run_background_workers", False):
             if inbox_item:
                 from app.services.durable_inbox import process_single_inbox_job
-                _task = asyncio.create_task(process_single_inbox_job(inbox_item.id))
+                _task = asyncio.create_task(_run_webhook_job(process_single_inbox_job(inbox_item.id)))
             else:
-                _task = asyncio.create_task(execute_update_payload(update, organization_id=org_id))
+                _task = asyncio.create_task(_run_webhook_job(execute_update_payload(update, organization_id=org_id)))
             _WEBHOOK_BG_TASKS.add(_task)
             _task.add_done_callback(_WEBHOOK_BG_TASKS.discard)
 

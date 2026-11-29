@@ -34,10 +34,16 @@ async def _setup_test_schema():
                 "ALTER TABLE store_order_payments ADD COLUMN IF NOT EXISTS provider_transaction_id VARCHAR(128)",
                 "ALTER TABLE store_order_payments ADD COLUMN IF NOT EXISTS payment_meta JSONB DEFAULT '{}'::jsonb",
                 "ALTER TABLE products ADD COLUMN IF NOT EXISTS embedding vector(1536)",
+                "ALTER TABLE organizations ALTER COLUMN webhook_secret TYPE TEXT",
                 "CREATE INDEX IF NOT EXISTS ix_products_embedding_hnsw ON products USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)",
                 "CREATE INDEX IF NOT EXISTS ix_products_fts ON products USING gin (to_tsvector('simple', coalesce(name, '') || ' ' || coalesce(category, '') || ' ' || coalesce(specs, '') || ' ' || coalesce(code, '')))",
                 "CREATE INDEX IF NOT EXISTS ix_channel_posts_embedding_hnsw ON channel_posts USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)",
                 "CREATE INDEX IF NOT EXISTS ix_channel_posts_fts ON channel_posts USING gin (to_tsvector('simple', coalesce(text, '') || ' ' || coalesce(image_description, '')))",
+                "ALTER TABLE channel_posts DROP CONSTRAINT IF EXISTS uq_channel_post_id",
+                "ALTER TABLE channel_posts DROP CONSTRAINT IF EXISTS uq_channel_post_tenant_msg",
+                "ALTER TABLE channel_posts ADD CONSTRAINT uq_channel_post_tenant_msg UNIQUE (organization_id, channel_username, telegram_message_id)",
+                "ALTER TABLE products DROP CONSTRAINT IF EXISTS uq_product_org_code",
+                "ALTER TABLE products ADD CONSTRAINT uq_product_org_code UNIQUE (organization_id, code)",
             ]
             for stmt in migrations:
                 try:

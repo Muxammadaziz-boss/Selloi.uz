@@ -118,7 +118,6 @@ export async function buildVerifiedSessionPayload(params: BuildSessionParams): P
     isPlatformAdmin,
     organizationId: orgId,
     tokenVersion,
-    backendToken: params.backendToken,
     issuedAt: Math.floor(Date.now() / 1000),
   };
 

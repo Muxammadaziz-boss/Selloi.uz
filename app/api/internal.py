@@ -39,11 +39,19 @@ async def ingest_post(payload: IngestPost, db: AsyncSession = Depends(get_db)):
 
     org_id = payload.organization_id
     if not org_id:
-        chan_row = (await db.execute(
-            select(ConnectedChannel).where(ConnectedChannel.channel_username == payload.channel_username.lower().lstrip("@"))
-        )).scalar_one_or_none()
-        if chan_row:
-            org_id = chan_row.organization_id
+        chan_rows = (await db.execute(
+            select(ConnectedChannel.organization_id)
+            .where(ConnectedChannel.channel_username == payload.channel_username.lower().lstrip("@"))
+            .where(ConnectedChannel.organization_id.is_not(None))
+            .distinct()
+        )).scalars().all()
+        if len(chan_rows) == 1:
+            org_id = chan_rows[0]
+        elif len(chan_rows) > 1:
+            raise HTTPException(
+                status_code=409,
+                detail="channel_username bir nechta organization'ga tegishli; organization_id aniq ko'rsatilishi shart",
+            )
 
     post = await knowledge.upsert_post(
         db,

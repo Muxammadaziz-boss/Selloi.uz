@@ -51,7 +51,8 @@ class GeminiSalesAgent:
         async with httpx.AsyncClient(timeout=18.0) as client:
             last_err = None
             for model in models_to_try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={self.api_key}"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                headers = {"x-goog-api-key": self.api_key}
                 body = {
                     "systemInstruction": {"parts": [{"text": full_system_instruction}]},
                     "contents": contents,
@@ -61,7 +62,7 @@ class GeminiSalesAgent:
                     },
                 }
                 try:
-                    res = await client.post(url, json=body)
+                    res = await client.post(url, json=body, headers=headers)
                     if res.status_code == 200:
                         data = res.json()
                         candidates = data.get("candidates", [])

@@ -32,7 +32,8 @@ class OrderExtractor:
         if not key:
             return cls.extract_heuristics(text)
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{chat_config.DEFAULT_MODEL}:generateContent?key={key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{chat_config.DEFAULT_MODEL}:generateContent"
+        headers = {"x-goog-api-key": key}
         body = {
             "systemInstruction": {"parts": [{"text": INTENT_EXTRACTION_PROMPT}]},
             "contents": [{"role": "user", "parts": [{"text": text}]}],
@@ -44,7 +45,7 @@ class OrderExtractor:
 
         async with httpx.AsyncClient(timeout=10.0) as client:
             try:
-                res = await client.post(url, json=body)
+                res = await client.post(url, json=body, headers=headers)
                 if res.status_code == 200:
                     raw_text = res.json()["candidates"][0]["content"]["parts"][0]["text"]
                     return json.loads(raw_text)

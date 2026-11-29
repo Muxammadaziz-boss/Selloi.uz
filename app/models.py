@@ -71,7 +71,7 @@ class Organization(Base):
     gemini_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Telegram bot token dedicated to this organization (stored encrypted)
     telegram_bot_token: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
-    webhook_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    webhook_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Telegram MTProto / User Client credentials & Owner chat ID (per-store isolation)
     telegram_api_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -561,7 +561,9 @@ class Message(Base):
 
 class ChannelPost(Base):
     __tablename__ = "channel_posts"
-    __table_args__ = (UniqueConstraint("channel_username", "telegram_message_id", name="uq_channel_post_id"),)
+    __table_args__ = (
+        UniqueConstraint("organization_id", "channel_username", "telegram_message_id", name="uq_channel_post_tenant_msg"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     organization_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True, nullable=True)
@@ -597,6 +599,9 @@ class Order(Base):
 class Product(Base):
     """Tenant product catalog items."""
     __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "code", name="uq_product_org_code"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)

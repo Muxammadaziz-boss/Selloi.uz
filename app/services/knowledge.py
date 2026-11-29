@@ -211,14 +211,15 @@ class KnowledgeService:
 
         # 1. Try Gemini if configured
         if self.gemini_key and (settings.ai_provider in ("gemini", "auto") or not self.openai_client):
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_embedding_model}:embedContent?key={self.gemini_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_embedding_model}:embedContent"
+            headers = {"x-goog-api-key": self.gemini_key}
             body = {
                 "content": {"parts": [{"text": text[:10000]}]},
                 "outputDimensionality": settings.openai_embedding_dim,
             }
             try:
                 client = self._get_http_client()
-                resp = await client.post(url, json=body)
+                resp = await client.post(url, json=body, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
                 return data.get("embedding", {}).get("values")
@@ -274,7 +275,8 @@ class KnowledgeService:
         # 1. Try Gemini Vision
         if active_gemini:
             encoded = base64.b64encode(image_bytes).decode("ascii")
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_model}:generateContent?key={active_gemini}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_model}:generateContent"
+            headers = {"x-goog-api-key": active_gemini}
             body = {
                 "systemInstruction": {
                     "parts": [{"text": vision_instruction}]
@@ -295,7 +297,7 @@ class KnowledgeService:
             }
             try:
                 client = self._get_http_client()
-                resp = await client.post(url, json=body, timeout=25.0)
+                resp = await client.post(url, json=body, headers=headers, timeout=25.0)
                 resp.raise_for_status()
                 data = resp.json()
                 return (data["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
@@ -349,9 +351,11 @@ class KnowledgeService:
         )
         if organization_id:
             query = query.where(ChannelPost.organization_id == organization_id)
+        else:
+            query = query.where(ChannelPost.organization_id.is_(None))
 
-        result = await db.execute(query)
-        post = result.scalar_one_or_none()
+        result = await db.execute(query.order_by(ChannelPost.id.asc()).limit(1))
+        post = result.scalars().first()
         if post is None:
             post = ChannelPost(
                 channel_username=channel,
@@ -703,13 +707,28 @@ class KnowledgeService:
         if not clean_name:
             return 0
 
-        # Resolve organization_id if not provided
+        # Resolve organization_id if not provided. A channel username may be
+        # connected by several tenants, so never pick an arbitrary row.
         if organization_id is None:
-            ch_row = (await db.execute(select(ConnectedChannel).where(ConnectedChannel.channel_username == clean_name))).scalars().first()
-            if ch_row and ch_row.organization_id:
-                organization_id = ch_row.organization_id
+            org_rows = (
+                await db.execute(
+                    select(ConnectedChannel.organization_id)
+                    .where(ConnectedChannel.channel_username == clean_name)
+                    .distinct()
+                )
+            ).scalars().all()
+            distinct_orgs = {row for row in org_rows}
+            non_null_orgs = {row for row in distinct_orgs if row is not None}
+            if len(non_null_orgs) == 1:
+                organization_id = non_null_orgs.pop()
+            elif not non_null_orgs and distinct_orgs == {None}:
+                organization_id = None
             else:
-                logger.warning("Kanal uchun organization_id topilmadi: %s", clean_name)
+                logger.warning(
+                    "Kanal uchun organization_id noaniq yoki topilmadi: %s (orgs=%s)",
+                    clean_name,
+                    sorted(o for o in distinct_orgs if o is not None),
+                )
                 return 0
         url = f"https://t.me/s/{clean_name}"
         logger.info("Kanal postlari sinxronlanmoqda: %s", url)

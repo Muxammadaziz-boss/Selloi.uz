@@ -13,6 +13,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    networks:
+      - selloi_net
 
   redis:
     image: redis:7-alpine
@@ -25,6 +27,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - selloi_net
 
   api:
     build: .
@@ -35,6 +39,8 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://sales:${POSTGRES_PASSWORD:-change_this_local_password}@db:5432/aisales
       STORAGE_DIR: /app/storage
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.30.0.0/24}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -50,6 +56,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    networks:
+      - selloi_net
 
   web:
     build: ./web
@@ -69,6 +77,15 @@ services:
       start_period: 25s
     depends_on:
       - api
+    networks:
+      - selloi_net
+
+networks:
+  selloi_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
 
 volumes:
   postgres_data:

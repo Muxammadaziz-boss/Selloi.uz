@@ -30,7 +30,7 @@ echo "⏳ [3/5] Ma'lumotlar bazasi tayyor bo'lishi kutilmoqda..."
 sleep 6
 
 echo "🗄️ [4/5] Ma'lumotlar bazasi migratsiyalari tekshirilmoqda..."
-docker compose exec api alembic upgrade head || true
+docker compose exec api alembic upgrade head
 
 echo "🤖 [5/5] Telegram Webhook o'rnatilmoqda..."
 docker compose exec api python 1-telegram-bot/scripts/set_webhook.py || true

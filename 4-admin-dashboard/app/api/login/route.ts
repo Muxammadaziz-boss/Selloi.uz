@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { createSessionToken, SessionPayload, sessionCookieName, sessionTtlSeconds } from "@/lib/session";
+import { createSessionToken, extractTokenVersionFromJwt, SessionPayload, sessionCookieName, sessionTtlSeconds } from "@/lib/session";
 
 // In-memory rate limiting tracker: ip/identifier -> timestamp[]
 const loginAttempts = new Map<string, number[]>();
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
     role: authenticatedRole,
     isPlatformOwner: isTruePlatformOwner,
     organizationId: orgId,
-    backendToken,
+    tokenVersion: extractTokenVersionFromJwt(backendToken),
     issuedAt: Math.floor(Date.now() / 1000),
   };
 

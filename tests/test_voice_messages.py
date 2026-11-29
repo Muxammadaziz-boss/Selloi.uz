@@ -49,8 +49,9 @@ async def test_sales_ai_transcribe_audio_gemini(monkeypatch):
             }
 
     class FakeHttpClient:
-        async def post(self, url, json, timeout):
+        async def post(self, url, json, headers=None, timeout=None):
             assert "generateContent" in url
+            assert headers == {"x-goog-api-key": "test-gemini-key"}
             parts = json["contents"][0]["parts"]
             assert parts[1]["inline_data"]["mime_type"] == "audio/ogg"
             return FakeResp()

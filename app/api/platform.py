@@ -286,7 +286,7 @@ async def create_organization_as_owner(
         category=req.category or "Retail",
         status="active",
         telegram_bot_token=encrypted_token,
-        webhook_secret=webhook_sec,
+        webhook_secret=encrypt_secret(webhook_sec),
         ai_language="uz",
         ai_personality="Professional & Courteous",
         custom_system_prompt=req.system_prompt or "Siz do'konning rasmiy AI sotuvchi assistentisiz. Mijozlarga xushmuomala javob bering.",
